@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# runtime output written on the PC
+w3bot/logs/
+shot.png
+
+# stray screenshot saved by an old `w3.sh shot --full`
+1-War3/--full
+
+# Blizzard's AI scripts extracted from the game's MPQ archives (game data, not ours);
+# regenerate with: python tools/mpqread.py "D:\Program Files\War3\War3x.mpq" "Scripts\human.ai" human.ai
+1-War3/tools/aiscripts/
