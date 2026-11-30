@@ -133,6 +133,49 @@ Not done yet, but worth considering: a priority-ordered trigger table instead of
 "return to normal game view" recovery routine like `ReturnMainUiTask` (Esc / F10 menus, chat box);
 and an on-screen overlay that shows what the bot sees.
 
+## Domain strategy: Zhongli, Yae Miko, Raiden, Sandrone
+
+`strategies/钟离八重雷神桑多涅.json` is a **JSON** strategy, installed as `E:\BetterGI\User\AutoFight\钟离八重雷神桑多涅.json`
+and selected in `config.json` → `autoFightConfig.strategyName` (backup: `config.json.bak-20261130-strategy`).
+It uses JSON rather than txt because only JSON strategies have conditions. A txt script just replays its lines
+in order, so it can't say "until the shield runs out". In 0.67.0 Domain runs accept JSON strategies by name,
+but "根据队伍自动选择" (auto-select by team) only searches txt files, so the strategy has to be named explicitly.
+
+How BetterGI runs it (`AutoFightJsonTask`): on every pass it tries the rules in `index` order. It switches to
+the rule's character and runs the **first** rule whose condition holds, then starts again from rule 1.
+`since(rule)` is the number of seconds since that rule last *finished*. It starts at infinity and resets every fight.
+
+| # | rule | character | command | condition (meaning) |
+|---|---|---|---|---|
+| 1 | 钟离护盾 shield | 钟离 | `e(hold)` + check it went on cooldown | `since(钟离护盾) > 18.5`: at the start of the fight, then just as the 20 s Jade Shield runs out (allows for the switch and the hold) |
+| 2 | 八重三樱 totems | 八重神子 | `e` ×3 | `since(八重三樱) > since(钟离护盾)`: not yet placed since the last shield |
+| 3 | 雷电战技 Raiden E | 雷电将军 | `e` | `since(雷电战技) > since(八重三樱)`: once per cycle, after the totems (her 25 s E would run out during the next ~20 s cycle, so every cycle needs it) |
+| 4 | 桑多涅刷新 refresh | 桑多涅 | `e` | `since(桑多涅重击) < since(桑多涅刷新)`: a full charged attack has finished since the last refresh |
+| 5 | 桑多涅重击 charge | 桑多涅 | `charge(8)` | `since(钟离护盾) < 10.5`: enough shield left for a full charge |
+| 6 | 桑多涅续击 top-up | 桑多涅 | `charge(1)` | `since(钟离护盾) < 17.5`: keep attacking without running past the shield refresh |
+| 7 | 等待护盾 wait | 桑多涅 | `wait(0.1)` | always: the last second before the refresh |
+
+When the mechanic triggers is not guessed. BetterGI's own Sandrone handler (`AvatarSpecialActions.cs`,
+same in 0.67.0) holds attack, aims at the nearest health bar, and ends the charge early when Fagio goes into
+Power Overdrive (红温, "red-hot": 3 detections in a row, checked from 3 s on). Rule 4 then fires E, which
+repairs Fagio and drains Decoding Power, and the next charge starts. This is the guides' `C E` loop.
+
+`strategies/check_strategy.py` re-implements BetterGI's validation (names, condition grammar, `since()`
+targets, command names) and simulates the rule loop with estimated durations:
+
+```
+python3 check_strategy.py 钟离八重雷神桑多涅.json 45
+```
+
+The simulation puts the shield at 1.4 s, 21.3 s and 41.2 s (refreshed every ~19.9 s, inside the 20 s shield),
+then totems, Raiden E, and two Charge→E cycles plus top-ups in each window. Values to tune after watching
+a real run: `18.5` (shield timing), `charge(8)` / `10.5` (longest charge window).
+
+Caveats: the strategy is selected globally, so every BetterGI fight uses it. A team without these characters
+has no usable rules and its fights are skipped. To go back, set the strategy to "根据队伍自动选择" in BetterGI.
+The daily one-dragon config has no Domain step, so this runs when you start Auto Domain yourself or add a
+Domain to one-dragon.
+
 ## Daily scheduler on the PC
 
 `scheduler/run-onedragon.ps1` is registered as Windows task **"BetterGI Daily OneDragon"**: daily 08:00,
