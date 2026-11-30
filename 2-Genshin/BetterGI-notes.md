@@ -194,7 +194,7 @@ Domain to one-dragon.
 
 `scheduler/run-onedragon.ps1` is registered as Windows task **"BetterGI Daily OneDragon"**: daily at a
 **random time between 06:00 and 08:00** (trigger at 06:00 with a 2 h `RandomDelay`, so Windows picks a new
-time each day), elevated, in the logged-in session, catches up if the PC was off, 2 h limit. To change the window:
+time each day), elevated, in the logged-in session, catches up if the PC was off, 5 h limit. To change the window:
 
 ```powershell
 Set-ScheduledTask -TaskName 'BetterGI Daily OneDragon' -Trigger (New-ScheduledTaskTrigger -Daily -At '06:00' -RandomDelay (New-TimeSpan -Hours 2))
@@ -205,8 +205,14 @@ It:
 1. skips if Genshin is already open;
 2. waits up to 90 min while w3bot is in a game;
 3. sets the Windows system volume to 0% (`scheduler/system-volume.ps1`, Core Audio API; the old level is logged).
-   It is not restored afterwards. If this step fails, the run goes ahead anyway;
-4. restarts BetterGI with `startOneDragon`.
+   If this step fails, the run goes ahead anyway;
+4. restarts BetterGI with `startOneDragon`;
+5. waits until the run is over (BetterGI logs "一条龙和配置组任务结束", the game opens and closes again, or BetterGI
+   exits; gives up after 3 h), then restores the old volume. If you changed the volume during the run, it is left
+   as you set it.
+
+The script contains Chinese text, so it is saved as UTF-8 **with BOM**. Without the BOM, Windows PowerShell 5.1 reads
+it as GBK and the log match never succeeds.
 
 It logs to `%USERPROFILE%\BetterGI-Schedule\schedule.log`. A test on 2026-11-30 ran 19:11:54 → 19:15:30:
 4/4 tasks, no errors, game closed afterwards.

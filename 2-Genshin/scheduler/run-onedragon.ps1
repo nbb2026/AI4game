@@ -1,4 +1,4 @@
-# Daily BetterGI one-dragon launcher (registered as scheduled task "BetterGI Daily OneDragon").
+﻿# Daily BetterGI one-dragon launcher (registered as scheduled task "BetterGI Daily OneDragon").
 # Uses the one-dragon config currently selected in BetterGI.
 $ErrorActionPreference = 'Continue'
 $log = Join-Path $PSScriptRoot 'schedule.log'
@@ -42,7 +42,9 @@ if ($bgi) {
     Start-Sleep -Seconds 3
 }
 
-# Run silently: system volume to the minimum (0%). A failure here must not stop the run.
+# Run silently: system volume to the minimum (0%); the old level comes back when the run is over.
+# A failure here must not stop the run.
+$before = $null
 try {
     . (Join-Path $PSScriptRoot 'system-volume.ps1')
     $before = Get-SystemVolume
@@ -50,5 +52,42 @@ try {
     Log "System volume $before% -> $(Get-SystemVolume)%."
 } catch { Log "Could not set the system volume: $($_.Exception.Message)" }
 
-Start-Process -FilePath 'E:\BetterGI\BetterGI.exe' -ArgumentList 'startOneDragon' -WorkingDirectory 'E:\BetterGI'
-Log 'Started BetterGI startOneDragon.'
+# Wait until the one-dragon run is over: BetterGI logs that one-dragon finished, the game was opened
+# and is closed again (the routine ends with "close game"), or BetterGI exits. Gives up after $TimeoutMin.
+function Wait-OneDragonDone([string]$LogFile, [int]$FromLine, [int]$TimeoutMin = 180, [int]$PollSec = 30) {
+    $deadline = (Get-Date).AddMinutes($TimeoutMin)
+    $sawGame = $false
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path $LogFile) {
+            $new = @(Get-Content $LogFile -Encoding UTF8) | Select-Object -Skip $FromLine
+            if ($new | Select-String -SimpleMatch '一条龙和配置组任务结束') { return 'one-dragon finished' }
+        }
+        $game = [bool](Get-Process -Name YuanShen, GenshinImpact -ErrorAction SilentlyContinue)
+        if ($game) { $sawGame = $true }
+        elseif ($sawGame) { return 'game closed' }
+        if (-not (Get-Process -Name BetterGI -ErrorAction SilentlyContinue)) { return 'BetterGI exited' }
+        Start-Sleep -Seconds $PollSec
+    }
+    return "timeout after $TimeoutMin min"
+}
+
+function Restore-Volume {
+    if ($null -eq $before) { return }
+    try {
+        $now = Get-SystemVolume
+        if ($now -eq 0) { Set-SystemVolume $before; Log "System volume restored to $(Get-SystemVolume)%." }
+        else { Log "System volume is $now% (changed during the run); left as is." }
+    } catch { Log "Could not restore the system volume: $($_.Exception.Message)" }
+}
+
+$bgiLog = 'E:\BetterGI\log\better-genshin-impact{0:yyyyMMdd}.log' -f (Get-Date)
+$fromLine = if (Test-Path $bgiLog) { @(Get-Content $bgiLog -Encoding UTF8).Count } else { 0 }
+
+try {
+    Start-Process -FilePath 'E:\BetterGI\BetterGI.exe' -ArgumentList 'startOneDragon' -WorkingDirectory 'E:\BetterGI'
+    Log 'Started BetterGI startOneDragon.'
+    Start-Sleep -Seconds 20                      # let BetterGI start before checking on it
+    Log ("Run over: {0}." -f (Wait-OneDragonDone $bgiLog $fromLine))
+} finally {
+    Restore-Volume
+}
