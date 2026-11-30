@@ -204,7 +204,9 @@ It:
 
 1. skips if Genshin is already open;
 2. waits up to 90 min while w3bot is in a game;
-3. restarts BetterGI with `startOneDragon`.
+3. sets the Windows system volume to 0% (`scheduler/system-volume.ps1`, Core Audio API; the old level is logged).
+   It is not restored afterwards. If this step fails, the run goes ahead anyway;
+4. restarts BetterGI with `startOneDragon`.
 
 It logs to `%USERPROFILE%\BetterGI-Schedule\schedule.log`. A test on 2026-11-30 ran 19:11:54 → 19:15:30:
 4/4 tasks, no errors, game closed afterwards.

@@ -42,5 +42,13 @@ if ($bgi) {
     Start-Sleep -Seconds 3
 }
 
+# Run silently: system volume to the minimum (0%). A failure here must not stop the run.
+try {
+    . (Join-Path $PSScriptRoot 'system-volume.ps1')
+    $before = Get-SystemVolume
+    Set-SystemVolume 0
+    Log "System volume $before% -> $(Get-SystemVolume)%."
+} catch { Log "Could not set the system volume: $($_.Exception.Message)" }
+
 Start-Process -FilePath 'E:\BetterGI\BetterGI.exe' -ArgumentList 'startOneDragon' -WorkingDirectory 'E:\BetterGI'
 Log 'Started BetterGI startOneDragon.'
