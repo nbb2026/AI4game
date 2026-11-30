@@ -192,8 +192,15 @@ Domain to one-dragon.
 
 ## Daily scheduler on the PC
 
-`scheduler/run-onedragon.ps1` is registered as Windows task **"BetterGI Daily OneDragon"**: daily 08:00,
-elevated, in the logged-in session, catches up if the PC was off, 2 h limit. It:
+`scheduler/run-onedragon.ps1` is registered as Windows task **"BetterGI Daily OneDragon"**: daily at a
+**random time between 06:00 and 08:00** (trigger at 06:00 with a 2 h `RandomDelay`, so Windows picks a new
+time each day), elevated, in the logged-in session, catches up if the PC was off, 2 h limit. To change the window:
+
+```powershell
+Set-ScheduledTask -TaskName 'BetterGI Daily OneDragon' -Trigger (New-ScheduledTaskTrigger -Daily -At '06:00' -RandomDelay (New-TimeSpan -Hours 2))
+```
+
+It:
 
 1. skips if Genshin is already open;
 2. waits up to 90 min while w3bot is in a game;
