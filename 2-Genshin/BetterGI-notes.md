@@ -147,12 +147,12 @@ the rule's character and runs the **first** rule whose condition holds, then sta
 
 | # | rule | character | command | condition (meaning) |
 |---|---|---|---|---|
-| 1 | 钟离护盾 shield | 钟离 | `e(hold)` + check it went on cooldown | `since(钟离护盾) > 18.5`: at the start of the fight, then just as the 20 s Jade Shield runs out (allows for the switch and the hold) |
+| 1 | 钟离护盾 shield | 钟离 | `e(hold)` + check it went on cooldown | `since(钟离护盾) > 17.5`: at the start of the fight, then just before the 20 s Jade Shield runs out (the switch, the hold and the cooldown check take ~2.2 s) |
 | 2 | 八重三樱 totems | 八重神子 | `e` ×3 | `since(八重三樱) > since(钟离护盾)`: not yet placed since the last shield |
 | 3 | 雷电战技 Raiden E | 雷电将军 | `e` | `since(雷电战技) > since(八重三樱)`: once per cycle, after the totems (her 25 s E would run out during the next ~20 s cycle, so every cycle needs it) |
 | 4 | 桑多涅刷新 refresh | 桑多涅 | `e` | `since(桑多涅重击) < since(桑多涅刷新)`: a full charged attack has finished since the last refresh |
-| 5 | 桑多涅重击 charge | 桑多涅 | `charge(8)` | `since(钟离护盾) < 10.5`: enough shield left for a full charge |
-| 6 | 桑多涅续击 top-up | 桑多涅 | `charge(1)` | `since(钟离护盾) < 17.5`: keep attacking without running past the shield refresh |
+| 5 | 桑多涅重击 charge | 桑多涅 | `charge(8)` | `since(钟离护盾) < 9.5`: enough shield left for a full charge |
+| 6 | 桑多涅续击 top-up | 桑多涅 | `charge(1)` | `since(钟离护盾) < 16.5`: keep attacking without running past the shield refresh |
 | 7 | 等待护盾 wait | 桑多涅 | `wait(0.1)` | always: the last second before the refresh |
 
 When the mechanic triggers is not guessed. BetterGI's own Sandrone handler (`AvatarSpecialActions.cs`,
@@ -167,9 +167,23 @@ targets, command names) and simulates the rule loop with estimated durations:
 python3 check_strategy.py 钟离八重雷神桑多涅.json 45
 ```
 
-The simulation puts the shield at 1.4 s, 21.3 s and 41.2 s (refreshed every ~19.9 s, inside the 20 s shield),
-then totems, Raiden E, and two Charge→E cycles plus top-ups in each window. Values to tune after watching
-a real run: `18.5` (shield timing), `charge(8)` / `10.5` (longest charge window).
+The simulator's durations are the ones measured in the real run below. It puts a shield every 20.0 s, then
+totems, Raiden E, and two Charge→E cycles plus top-ups in each window. Values to tune: `17.5` (shield timing)
+and `charge(8)` / `9.5` (longest charge window).
+
+**Real Domain test, 2026-11-30 19:50–19:57** (荒废砌造坞, team 桑多涅/钟离/八重神子/雷电将军): 6 rounds, all cleared,
+no errors. BetterGI loaded the JSON strategy in every round and followed the rotation exactly: shield → 3 totems →
+Raiden E → Sandrone charge until red-hot (~4.2 s every time) → E → charge → E → top-ups → shield. Fights took 17–40 s.
+Measured: the shield action takes 2.2 s, so the first version (refresh at 18.5) left a ~0.7 s gap per cycle
+(20.7 s between shields). It is now 17.5. When no enemy was in sight, Sandrone's charge ended after 1.5 s
+("未找到目标" / no target found) and the next E was spent anyway. That's harmless, but rule 4 can't tell this
+early exit apart from red-hot.
+
+Caution for tests: one-dragon starts a Domain with round count 0 (= 9999) and the global
+`autoDomainConfig.resinUsage`, which defaults to *Exhaust*. A hand-written `resinUsage` entry was not picked up
+(BetterGI rewrote config.json without it), so the test used all resin: 5 Condensed + 20 Original. Also,
+`startOneDragon <name>` changes `selectedOneDragonFlowConfigName`, so set it back afterwards, or the daily task
+runs that config. Limit test runs in BetterGI's own Domain resin settings, and check them before starting.
 
 Caveats: the strategy is selected globally, so every BetterGI fight uses it. A team without these characters
 has no usable rules and its fights are skipped. To go back, set the strategy to "根据队伍自动选择" in BetterGI.

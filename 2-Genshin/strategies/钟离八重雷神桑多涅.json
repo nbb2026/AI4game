@@ -11,7 +11,7 @@
       "character": "钟离",
       "action": "e(hold),wait(0.2)",
       "condition": {
-        "expression": "since(钟离护盾) > 18.5"
+        "expression": "since(钟离护盾) > 17.5"
       },
       "ensureCast": true
     },
@@ -48,7 +48,7 @@
       "character": "桑多涅",
       "action": "charge(8)",
       "condition": {
-        "expression": "since(钟离护盾) < 10.5"
+        "expression": "since(钟离护盾) < 9.5"
       }
     },
     {
@@ -57,7 +57,7 @@
       "character": "桑多涅",
       "action": "charge(1)",
       "condition": {
-        "expression": "since(钟离护盾) < 17.5"
+        "expression": "since(钟离护盾) < 16.5"
       }
     },
     {

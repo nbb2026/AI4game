@@ -189,9 +189,9 @@ def evaluate(node, since):
             "/": lambda: a / b}[k]()
 
 
-# estimated seconds per action: hold E ~0.9s, waits as written, switch ~0.25s; Sandrone's charge(8)
-# is assumed to reach Overdrive (red-hot) and end after ~5s, which BetterGI detects itself
-EST = {"钟离护盾": 1.1, "八重三樱": 1.4, "雷电战技": 0.5, "桑多涅刷新": 0.6, "桑多涅重击": 5.0, "桑多涅续击": 1.0, "等待护盾": 0.1}
+# seconds per action as measured in a real Domain run on 2026-11-30 (log timestamps, switch included);
+# Sandrone's charge(8) reached Overdrive (red-hot) and ended after ~4.3s every time
+EST = {"钟离护盾": 2.2, "八重三樱": 2.2, "雷电战技": 1.1, "桑多涅刷新": 0.5, "桑多涅重击": 4.3, "桑多涅续击": 1.0, "等待护盾": 0.1}
 
 
 def simulate(actions, seconds):
