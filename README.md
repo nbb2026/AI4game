@@ -10,3 +10,15 @@ Nothing reads game memory or modifies game files. Everything runs on a Windows P
 
 The two share one PC, one screen and one mouse, so they take turns: w3bot won't start while Genshin is
 running, and the BetterGI daily task waits while w3bot is in a game.
+
+## Credits
+
+**BetterGI** (更好的原神) is made by [babalae](https://github.com/babalae) and its contributors. Source:
+<https://github.com/babalae/better-genshin-impact>, licensed under
+[GPL-3.0](https://github.com/babalae/better-genshin-impact/blob/main/LICENSE). It is a separate program and is not
+included here; this repo is not affiliated with it. What comes from it:
+
+- `1-Game/1-Genshin/BetterGI-notes.md` describes how BetterGI works, from reading its source.
+- `1-Game/1-Genshin/strategies/check_strategy.py` is a Python port of its combat-strategy checks and main loop.
+- The combat strategy and the daily scheduler are written for BetterGI and need it installed.
+- w3bot borrows ideas from it (focus guard, releasing all input, checked menus), not code.

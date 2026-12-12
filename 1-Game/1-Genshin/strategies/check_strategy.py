@@ -1,5 +1,8 @@
 """Check a BetterGI JSON combat strategy and simulate its rotation, without the game.
 
+Ported from BetterGI by babalae and contributors (GPL-3.0):
+https://github.com/babalae/better-genshin-impact
+
 The checks mirror BetterGI 0.67.0:
   * JsonCombatStrategyParser.Parse / ValidateActions   (info + actions present, action names valid)
   * ConditionEvaluator.Tokenize + recursive-descent parser (every expression parses, since()/count()
