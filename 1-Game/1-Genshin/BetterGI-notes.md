@@ -220,3 +220,19 @@ it as GBK and the log match never succeeds.
 
 It logs to `%USERPROFILE%\BetterGI-Schedule\schedule.log`. A test on 2026-11-30 ran 19:11:54 → 19:15:30:
 4/4 tasks, no errors, game closed afterwards.
+
+## Primogem reader (2026-12-12)
+
+`scripts/Primogems/` is a BetterGI JS script: it presses F3 (Wish screen), OCRs the top-right strip
+(`[primogem] 7768 [+]  [fate] 17`), logs `PRIMOGEMS=<n>` and
+`INTERTWINED_FATE=<n>`, and presses Esc. Read-only, about 6 s.
+
+- Installed as `E:\BetterGI\User\JsScript\Primogems\` plus the script group `User\ScriptGroup\Primogems.json`
+  (source: `scripts/Primogems.group.json`).
+- Appended as the last task of the one-dragon config 默认配置 (any task name that is not built in is run as
+  the script group of that name). Edit that file only while BetterGI is closed; backup of the old file:
+  `User\OneDragon-默认配置.bak-20261212-primogems.json`.
+- Test on its own: `BetterGI.exe --startGroups Primogems` (started from the desktop session, e.g. a one-off
+  scheduled task). The game stays open afterwards.
+- The Genshin card of [MacBook Desktop Widget](https://github.com/nbb2026/MacBook-Desktop-Widget) reads the newest
+  counts from the last 10 daily logs.

@@ -1,0 +1,15 @@
+{
+  "index": 0,
+  "name": "Primogems",
+  "projects": [
+    {
+      "index": 0,
+      "name": "Primogems",
+      "folderName": "Primogems",
+      "type": "Javascript",
+      "status": "Enabled",
+      "schedule": "Daily",
+      "runNum": 1
+    }
+  ]
+}

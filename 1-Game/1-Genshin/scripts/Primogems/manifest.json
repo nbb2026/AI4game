@@ -1,0 +1,8 @@
+{
+  "manifest_version": 1,
+  "name": "Primogems",
+  "version": "1.0.0",
+  "description": "Opens the Wish screen, reads the Primogem count off the top-right corner and writes it to the BetterGI log as PRIMOGEMS=<number>. Read-only: it presses F3 and Esc and clicks nothing.",
+  "authors": [{ "name": "nbb2026" }],
+  "main": "main.js"
+}
