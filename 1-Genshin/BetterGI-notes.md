@@ -211,6 +211,10 @@ It:
    exits; gives up after 3 h), then restores the old volume. If you changed the volume during the run, it is left
    as you set it.
 
+Before the run and every 10 s during it, the script also stops `LenovoAppStore.exe`. On 2026-12-11 its window took
+the focus 90 s into the run; BetterGI paused for 200 s, then gave up crafting Condensed Resin. Lenovo's background
+services are left alone, so the window can still open, but it is closed again within seconds.
+
 The script contains Chinese text, so it is saved as UTF-8 **with BOM**. Without the BOM, Windows PowerShell 5.1 reads
 it as GBK and the log match never succeeds.
 

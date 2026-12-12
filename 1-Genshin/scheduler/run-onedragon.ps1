@@ -42,6 +42,19 @@ if ($bgi) {
     Start-Sleep -Seconds 3
 }
 
+# Lenovo App Store pops up in front of the game; BetterGI then pauses and fails its current step
+# (2026-12-11: 90 s into the run, no Condensed Resin crafted). Closed before and during the run.
+# Only the store window's process is stopped, not Lenovo's services.
+function Close-PopupApps {
+    $p = Get-Process -Name LenovoAppStore -ErrorAction SilentlyContinue
+    if (-not $p) { return }
+    try {
+        $p | Stop-Process -Force -ErrorAction Stop
+        Log ("Closed Lenovo App Store (PID {0})." -f ($p.Id -join ','))
+    } catch { Log "Could not close Lenovo App Store: $($_.Exception.Message)" }
+}
+Close-PopupApps
+
 # Run silently: system volume to the minimum (0%); the old level comes back when the run is over.
 # A failure here must not stop the run.
 $before = $null
@@ -54,10 +67,11 @@ try {
 
 # Wait until the one-dragon run is over: BetterGI logs that one-dragon finished, the game was opened
 # and is closed again (the routine ends with "close game"), or BetterGI exits. Gives up after $TimeoutMin.
-function Wait-OneDragonDone([string]$LogFile, [int]$FromLine, [int]$TimeoutMin = 180, [int]$PollSec = 30) {
+function Wait-OneDragonDone([string]$LogFile, [int]$FromLine, [int]$TimeoutMin = 180, [int]$PollSec = 10) {
     $deadline = (Get-Date).AddMinutes($TimeoutMin)
     $sawGame = $false
     while ((Get-Date) -lt $deadline) {
+        Close-PopupApps
         if (Test-Path $LogFile) {
             $new = @(Get-Content $LogFile -Encoding UTF8) | Select-Object -Skip $FromLine
             if ($new | Select-String -SimpleMatch '一条龙和配置组任务结束') { return 'one-dragon finished' }
