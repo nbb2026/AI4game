@@ -103,7 +103,7 @@ priests, sorceresses); heroes are on F1–F3. New units are added with Shift+num
 instead of being replaced (a group holds 12 units). After a Storm Bolt the ranged group focus-fires the
 stunned hero while the melee group attack-moves onto him.
 
-### Sharing the PC (ideas taken from BetterGI, see `../2-Genshin/BetterGI-notes.md`)
+### Sharing the PC (ideas taken from BetterGI, see `../1-Genshin/BetterGI-notes.md`)
 
 - **Focus guard.** Every key and click first checks that War3 is the foreground window. If it isn't,
   the bot takes the focus back (default) or, with `{"steal_focus": false}`, waits until you switch back.
@@ -114,12 +114,12 @@ stunned hero while the melee group attack-moves onto him.
 - **Instant stop.** `bot stop` takes effect at the next key or click (well under a second), not after
   the current routine. The state becomes `stopped`, distinct from `done: victory/defeat`.
 - **One automation at a time.** `bot start` refuses while Genshin is running (pass `{"force": true}` to
-  override), and BetterGI's daily 08:00 task waits up to 90 min while the bot is in a game.
+  override), and BetterGI's daily task (random start, 06:00–08:00) waits up to 90 min while the bot is in a game.
 - **Menus wait for the screen.** `newgame` presses S/G and waits until OCR sees the next menu, then
   presses again if needed, instead of sleeping a fixed time (a key pressed while a panel slides in is
   dropped).
 
-### Stuck detection and recovery (`guard.py`, idea from AzurLaneAutoScript, see `../0-Sum/`)
+### Stuck detection and recovery (`guard.py`, idea from AzurLaneAutoScript, see `../../0-Sum/`)
 
 An error inside a step no longer ends the game. A watchdog spots trouble, and one table
 (`guard.RECOVERY`) says what to do about each kind:

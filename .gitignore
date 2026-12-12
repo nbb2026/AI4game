@@ -3,15 +3,19 @@ __pycache__/
 *.pyc
 
 # runtime output written on the PC
-w3bot/logs/
+# (no leading folder in these rules, so they keep working when folders are moved)
+logs/
 shot.png
 
 # stray screenshot saved by an old `w3.sh shot --full`
-1-War3/--full
+--full
 
 # Blizzard's AI scripts extracted from the game's MPQ archives (game data, not ours);
 # regenerate with: python tools/mpqread.py "D:\Program Files\War3\War3x.mpq" "Scripts\human.ai" human.ai
-1-War3/tools/aiscripts/
+**/tools/aiscripts/
+
+# separate public repo (nbb2026/MacBook-Desktop-Widget) kept here for convenience
+MacBook-Desktop-Widget/
 
 # private, never upload
 /0-Bills-sg/
