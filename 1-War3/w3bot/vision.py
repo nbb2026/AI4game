@@ -71,6 +71,16 @@ def _num(s):
     return int(m.group()) if m else None
 
 
+def _food(txt):
+    """'43/78' -> (43, 78). The OCR likes to merge '1/' into one letter ('21/30' -> '2V30')."""
+    t = txt.replace(" ", "").replace("O", "0").replace("o", "0").replace("l", "1").replace("I", "1")
+    for cand in (t, re.sub(r"[VvYy]", "1/", t), re.sub(r"[|\\]", "/", t)):
+        m = re.search(r"(\d+)/(\d+)", cand)
+        if m and int(m.group(1)) <= 100 and 12 <= int(m.group(2)) <= 100 and (cand is t or int(m.group(1)) >= 5):
+            return int(m.group(1)), int(m.group(2))
+    return None, None
+
+
 def read_resources(img):
     """-> dict(gold, wood, food, food_cap); missing values are None."""
     h, w = img.shape[:2]
@@ -78,8 +88,13 @@ def read_resources(img):
     for name, (x0, x1) in RES.items():
         txt = ocr(crop(img, (x0, RES_Y[0], x1, RES_Y[1])))
         if name == "food":
-            m = re.search(r"(\d+)\s*/\s*(\d+)", txt.replace(" ", ""))
-            out["food"], out["food_cap"] = (int(m.group(1)), int(m.group(2))) if m else (None, None)
+            out["food"], out["food_cap"] = _food(txt)
+            # (one game read "21/30" ... "21/54" as "2V30" for 150 s: the supply stayed at a stale
+            # 20/24, so the hero was never queued and a farm went up every 20 s)
+            for dx, s in ((0.03, 3), (0.03, 4), (0.02, 3)):
+                if out["food"] is not None:
+                    break
+                out["food"], out["food_cap"] = _food(ocr(crop(img, (x0 + dx, RES_Y[0], x1, RES_Y[1])), scale=s))
         else:
             out[name] = _num(txt)
             # Windows OCR sometimes returns nothing for a short number at one scale (e.g. the
@@ -185,10 +200,24 @@ def tree_mask(img):
     hh, ss, vv = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     winter = (hh >= 75) & (hh <= 115) & (ss > 80) & (vv > 8) & (vv < 200)   # teal snowy pines + shade
     summer = (hh >= 35) & (hh < 75) & (ss > 100) & (vv > 20) & (vv < 140)   # dark green canopies
+    # Snowy pines carry bright snow caps: around a real tree 10-25 % of the pixels are bright,
+    # by day and by night. The dark grass left where trees were felled has almost none (the bot
+    # kept sending workers to "trees" on bare grass), open snow is nearly all bright - and at
+    # night the moonlit snow even has the pines' colour.
+    bright = cv2.blur((vv > 150).astype(np.float32), (41, 41))
+    winter &= (bright >= 0.09) & (bright <= 0.62)
     m = winter | summer
     m &= _play_mask(img.shape).astype(bool)
     m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+
+
+def is_night(img):
+    """Night on the snowy tileset: the moonlit ground takes the pines' blue-teal colour, so that
+    colour covers more than 30 % of the play area (about 15 % by day)."""
+    hsv = cv2.cvtColor(crop(img, PLAY), cv2.COLOR_BGR2HSV)
+    hh, ss, vv = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    return float(((hh >= 75) & (hh <= 115) & (ss > 80) & (vv > 8) & (vv < 200)).mean()) > 0.3
 
 
 def find_tree_target(img, home, avoid=(), min_dist=0.2):
@@ -210,12 +239,25 @@ def find_tree_target(img, home, avoid=(), min_dist=0.2):
     return float(fx[i]), float(fy[i])
 
 
-def tree_candidates(img, home, avoid=(), n=16, min_dist=0.12, spacing=0.035):
+def tree_candidates(img, home, avoid=(), n=16, min_dist=0.2, spacing=0.035):
     """Several canopy points near `home`, nearest first and spread apart, to be validated in game."""
     h, w = img.shape[:2]
+    if is_night(img):
+        return []            # moonlit snow edges pass for trees at night: keep the daytime list
     m = tree_mask(img)
     dens = cv2.blur(m.astype(np.float32), (31, 31))
-    ys, xs = np.nonzero((dens > 0.5) & (m > 0))
+    core = ((dens > 0.5) & (m > 0)).astype(np.uint8)
+    # only real forest: patches of at least 0.18 % of the screen. The grass rims around our own
+    # buildings are smaller, and at night the blue-lit snow matches the pine colour too (one
+    # patch over a third of the screen): such a frame says nothing about trees
+    if core.mean() > 0.2:
+        return []
+    cnt, lab, st, _ = cv2.connectedComponentsWithStats(core, 8)
+    big = np.zeros(cnt, bool)
+    area, bw, bh = st[1:, cv2.CC_STAT_AREA], st[1:, cv2.CC_STAT_WIDTH], st[1:, cv2.CC_STAT_HEIGHT]
+    # (a forest fills its bounding box; the thin strip of grass along a snow edge does not)
+    big[1:] = (area >= 0.0018 * h * w) & (area >= 0.25 * bw * bh)
+    ys, xs = np.nonzero(big[lab])
     if len(xs) == 0:
         return []
     fx, fy = xs / w, ys / h
@@ -321,9 +363,47 @@ def minimap_mines(img):
 HERO_HP_ROW = (0.0047, 0.1105, 0.052, 0.1125)   # health bar under the hero portrait (top-left)
 
 
-def hero_hp(img):
-    """Hero health fraction from the bar under the hero portrait, None if no hero icon."""
-    bar = crop(img, HERO_HP_ROW)
+HERO_ICON_STEP = 0.08537    # the hero portraits are stacked top-left, 84 px apart at 984 px height
+
+
+def _hero_row(row, i):
+    return (row[0], row[1] + i * HERO_ICON_STEP, row[2], row[3] + i * HERO_ICON_STEP)
+
+
+def hero_icon(i):
+    """Screen point of hero i's portrait (0 = first hero); a spell can be cast on it."""
+    return (0.028, 0.073 + i * HERO_ICON_STEP)
+
+
+HERO_FRAME_ROW = (0.0074, 0.04573, 0.0494, 0.04675)   # top edge of the first portrait's frame
+
+
+def hero_icon_alive(img, i=0):
+    """A living hero's portrait has a bright silver frame (it turns red while he is being hit).
+    A dead hero's portrait is greyed without a frame and without bars, and the terrain showing
+    through where the bars would be was read as "5 % health" - the bot then waited for a dead
+    hero to walk home instead of reviving him."""
+    h, w = img.shape[:2]
+    yc = int(round((HERO_FRAME_ROW[1] + i * HERO_ICON_STEP) * h))
+    x0, x1 = int(HERO_FRAME_ROW[0] * w), int(HERO_FRAME_ROW[2] * w)
+    if yc - 2 < 0 or yc + 3 > h:
+        return False
+    hsv = cv2.cvtColor(img[yc - 2:yc + 3, x0:x1], cv2.COLOR_BGR2HSV)
+    for r in range(hsv.shape[0]):          # the frame edge is one pixel row (a blue glow above
+        v, s_ = float(hsv[r, :, 2].mean()), float(hsv[r, :, 1].mean())   # it = unspent skill point)
+        hh = hsv[r, :, 0]
+        red = float(((hh < 12) | (hh > 168)).mean())
+        if v >= 165 and (s_ <= 35 or (s_ >= 115 and red > 0.7)):
+            return True
+    return False
+
+
+def hero_hp(img, i=0):
+    """Health fraction of hero i (0 = first, F1) from the bar under its portrait; None when there
+    is no such hero or it is dead (the icon stays, greyed, without bars)."""
+    if not hero_icon_alive(img, i):
+        return None
+    bar = crop(img, _hero_row(HERO_HP_ROW, i))
     if bar.size == 0:
         return None
     hsv = cv2.cvtColor(bar, cv2.COLOR_BGR2HSV)
@@ -334,12 +414,22 @@ def hero_hp(img):
     return float(lit.mean())
 
 
+def inv_filled(img, slot):
+    """True when the selected hero's inventory slot (0-5, two columns) holds an item: an empty
+    slot is a dark blue pouch (mean ~24), an item icon is far brighter (the scroll: ~158)."""
+    r, c = divmod(slot, 2)
+    h, w = img.shape[:2]
+    x, y = INV_COLS[c], INV_ROWS[r]
+    cell = img[int((y - 0.02) * h):int((y + 0.02) * h), int((x - 0.012) * w):int((x + 0.012) * w)]
+    return cell.size > 0 and float(cell.mean()) > 60
+
+
 HERO_MANA_ROW = (0.0047, 0.1180, 0.052, 0.1210)  # blue mana bar right under the health bar
 
 
-def hero_mana(img):
-    """First hero's mana fraction from the blue bar under its portrait, None if no hero icon."""
-    bar = crop(img, HERO_MANA_ROW)
+def hero_mana(img, i=0):
+    """Hero i's mana fraction from the blue bar under its portrait, None if no hero icon."""
+    bar = crop(img, _hero_row(HERO_MANA_ROW, i))
     if bar.size == 0:
         return None
     hsv = cv2.cvtColor(bar, cv2.COLOR_BGR2HSV)
@@ -371,7 +461,7 @@ def minimap_threat_near(img, own, own_hue=0, radius=0.15):
     return area >= 4
 
 
-def minimap_enemy_target(img, own, min_dist=0.2, own_hue=0, return_hue=False):
+def minimap_enemy_target(img, own, min_dist=0.2, own_hue=0, return_hue=False, return_score=False):
     """Where to attack: the biggest cluster of saturated player-coloured squares on the minimap
     away from our base (our own units are drawn white; gold mines/the neutral icon are yellow).
     Buildings that were seen once stay on the minimap, so this finds the enemy base and its
@@ -391,7 +481,7 @@ def minimap_enemy_target(img, own, min_dist=0.2, own_hue=0, return_hue=False):
             pts.append((area, x, y))
             hues.append(float(np.median(hh[lab == i])))
     if not pts:
-        return (None, None) if return_hue else None
+        return (None, 0) if return_score else (None, None) if return_hue else None
     best, best_score = None, 0
     for _, x, y in pts:
         near = [(a, px, py) for a, px, py in pts if np.hypot(px - x, py - y) < 0.15]
@@ -400,6 +490,8 @@ def minimap_enemy_target(img, own, min_dist=0.2, own_hue=0, return_hue=False):
             tot = sum(a for a, _, _ in near)
             best = (sum(a * px for a, px, _ in near) / tot, sum(a * py for a, _, py in near) / tot)
             best_score = score
+    if return_score:
+        return best, best_score          # score = pixels of the cluster (a unit is about 9)
     if best_score < 40:
         return (None, None) if return_hue else None
     return (best, float(np.median(hues))) if return_hue else best
@@ -459,6 +551,17 @@ def camp_marker_pixels(img_on, img_off, x, y, r=0.03):
     return int((np.hypot(xs / w - x, ys / h - y) < r).sum())
 
 
+def neutral_pixels(img, x, y, r=0.05):
+    """Dark navy minimap pixels within r of (x, y): neutral creeps are drawn as dark navy squares
+    (about 16 px each) once we can see them - and the camp's disc is no longer drawn then."""
+    mm = crop(img, MINIMAP)
+    b, g, rr = [mm[..., i].astype(int) for i in range(3)]
+    m = (b > 25) & (b < 110) & (rr < 40) & (g < 45) & (b > rr + 15) & (b > g + 10)
+    h, w = m.shape
+    ys, xs = np.nonzero(m)
+    return int((np.hypot(xs / w - x, ys / h - y) < r).sum())
+
+
 def unit_bars(img, box):
     """Number of unit health bars (short green/yellow/red horizontal strips; buildings have much
     longer ones) inside box = (x0, y0, x1, y1) in client fractions. Needs the game option that
@@ -471,6 +574,27 @@ def unit_bars(img, box):
     return sum(1 for i in range(1, n)
                if 0.006 * W <= st[i, 2] <= 0.05 * W and 4 <= st[i, 3] <= 7
                and st[i, 4] > 0.8 * st[i, 2] * st[i, 3])   # solid strips; a full unit bar is ~0.045 W
+
+
+def crowd_units(img, box):
+    """Roughly how many units stand in box, counted by health-bar area instead of bar count:
+    workers queueing shoulder to shoulder merge their bars into one long or tall strip, which
+    unit_bars() drops. A lone solid strip wider than two bars is a building's bar and is skipped."""
+    sub = crop(img, box)
+    hsv = cv2.cvtColor(sub, cv2.COLOR_BGR2HSV)
+    m = ((hsv[..., 1] > 150) & (hsv[..., 2] > 120) & (hsv[..., 0] <= 70)).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(m)
+    W = img.shape[1]
+    one = 0.044 * W * 5.5                 # pixels of one unit's bar
+    total = 0.0
+    for i in range(1, n):
+        bw, bh, area = st[i, 2], st[i, 3], st[i, 4]
+        if bw < 0.03 * W or bh < 4 or bh > 30:
+            continue                      # specks (gold piles, carried gold) and big yellow things
+        if bh <= 7 and bw > 0.085 * W and area > 0.8 * bw * bh:
+            continue                      # a building's bar (a Farm's is 0.11 W)
+        total += max(1.0, area / one) if bh <= 7 else area / one
+    return total
 
 
 def wood_workers(img, avoid=(), n=6):

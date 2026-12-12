@@ -109,16 +109,19 @@ def handle(req):
         return {"rect": winio.client_rect(hwnd)}
     if cmd == "restart":
         import menu
-        menu.restart_mission(_game()[0], req.get("race", "human"))
+        menu.restart_mission(_game()[0], req.get("race", "human"), req.get("ai"))
         return {"ok": True}
     if cmd == "nextgame":
         import menu
-        menu.leave_finished_game(_game()[0], req.get("race", "human"))
+        menu.leave_finished_game(_game()[0], req.get("race", "human"), req.get("ai"))
         return {"ok": True}
     if cmd == "newgame":
         import menu
         menu.new_custom_game(_game()[0], req.get("race", "human"), req.get("from_main_menu", True), req.get("ai"))
         return {"ok": True}
+    if cmd == "options":
+        import menu
+        return menu.ensure_gameplay_options(_game()[0])
     if cmd == "bot":
         return bot_cmd(req.get("action", "status"), req.get("opts", {}))
     if cmd == "observe":
