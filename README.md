@@ -22,3 +22,9 @@ included here; this repo is not affiliated with it. What comes from it:
 - `1-Game/1-Genshin/strategies/check_strategy.py` is a Python port of its combat-strategy checks and main loop.
 - The combat strategy and the daily scheduler are written for BetterGI and need it installed.
 - w3bot borrows ideas from it (focus guard, releasing all input, checked menus), not code.
+
+## License
+
+Copyright (C) 2026 nbb2026. Licensed under the [GNU General Public License v3.0](LICENSE), the same license as
+BetterGI. `check_strategy.py` is adapted from BetterGI's code, whose copyright stays with its authors.
+There is no warranty.
