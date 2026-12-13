@@ -3,8 +3,8 @@
 Notes from reading seven open-source projects (shallow clones, code read only, nothing run). The question
 behind every section: **where does the language model sit in the game loop, what does it see, what can it
 do, how fast is that loop, and what happens when it is wrong?** The last part turns this into a design
-for our own bots: the rule-based Warcraft III bot (`../1-War3/`, screenshots + OCR + colour masks +
-SendInput) and BetterGI-driven Genshin (`../2-Genshin/`).
+for our own bots: the rule-based Warcraft III bot (`../1-Game/1-War3/`, screenshots + OCR + colour masks +
+SendInput) and BetterGI-driven Genshin (`../1-Game/1-Genshin/`).
 
 Commits read (2026-11-30):
 
@@ -520,7 +520,7 @@ rules for legality, perception and execution only, and make every action prove i
   `expand`, `target` (with a 120 s lock), `attack`, `retreat`. `status()` returns `state`, `res`,
   `peasants`, `gold_workers`, `built`, `pending`, `attacking`, `wave_size`, `hero_queued`, `result`,
   `elapsed`, and the last 15 log lines.
-- The Genshin side runs BetterGI's one-dragon on a schedule (`2-Genshin/scheduler/run-onedragon.ps1`)
+- The Genshin side runs BetterGI's one-dragon on a schedule (`1-Game/1-Genshin/scheduler/run-onedragon.ps1`)
   and already coordinates with w3bot through the same status call.
 
 So the LLM does **not** need to see the game every frame or move the mouse. It should set the

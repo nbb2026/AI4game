@@ -1,9 +1,9 @@
 # Game automation frameworks and small CV bots
 
 Notes from reading the source of six open-source projects (plus one boilerplate), to see which
-techniques and architecture our own screen-reading bots could reuse: w3bot (`../1-War3`, Python,
+techniques and architecture our own screen-reading bots could reuse: w3bot (`../1-Game/1-War3`, Python,
 mss + Windows OCR + colour masks + SendInput) and the BetterGI setup for Genshin
-(`../2-Genshin/BetterGI-notes.md`). Every repo was shallow-cloned and only read; nothing was built or
+(`../1-Game/1-Genshin/BetterGI-notes.md`). Every repo was shallow-cloned and only read; nothing was built or
 run, so statements about behaviour come from code and docs, not from tests.
 
 | Repo | What it is | Stars / last push (GitHub API, 2026-11-30) | License |
@@ -657,7 +657,7 @@ library inside w3bot is a smaller step than a port.
 **For Genshin**, BetterGI already covers what these frameworks offer (its own trigger/task split, capture
 methods, recognition objects); nothing here suggests replacing it. ok-script-based projects for other
 miHoYo-style games (ok-wuthering-waves) and TrustNTE show the same architecture BetterGI uses, which
-confirms the patterns in `../2-Genshin/BetterGI-notes.md` are the common ones.
+confirms the patterns in `../1-Game/1-Genshin/BetterGI-notes.md` are the common ones.
 
 ---
 

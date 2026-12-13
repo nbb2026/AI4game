@@ -430,7 +430,7 @@ VMs), **Cua Driver** (an MCP desktop-automation server), **Lume** (macOS/Linux V
 VLM is either research infrastructure (Gamer: H200s, unreleased engine) or depends on freezing the game
 (NitroGen, GameWorld). For War3, NitroGen's gamepad action space doesn't fit at all. Our own data point: a
 manual attempt with Claude clicking from screenshots took **5–10 s per action** and lost the early game
-(`1-War3/README.md`). That matches GamingAgent's 6 s latency assumption. The pieces that do fit are **slow
+(`1-Game/1-War3/README.md`). That matches GamingAgent's 6 s latency assumption. The pieces that do fit are **slow
 path** helpers around a fast rule-based loop.
 
 ### Usable now on one gaming PC

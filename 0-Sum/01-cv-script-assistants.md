@@ -5,8 +5,8 @@ shares AzurLaneAutoScript's architecture). All of them work the way our bots do:
 screen, recognise UI with classic CV (template matching, colour checks, OCR, a few small ONNX models)
 and drive the game with simulated input, following hand-written logic. None of them reads game memory.
 
-The goal is to find techniques that w3bot (`../1-War3`, Python, mss + Windows OCR + colour masks +
-SendInput) and our BetterGI setup for Genshin (`../2-Genshin/BetterGI-notes.md`) can reuse. Every
+The goal is to find techniques that w3bot (`../1-Game/1-War3`, Python, mss + Windows OCR + colour masks +
+SendInput) and our BetterGI setup for Genshin (`../1-Game/1-Genshin/BetterGI-notes.md`) can reuse. Every
 repo was shallow-cloned on 2026-11-30 and only read; nothing was built or run, so statements about
 behaviour come from code and docs, not from tests. Paths below are `repo/path` relative to the repo
 root.
@@ -149,7 +149,7 @@ scripts and recorded keyboard/mouse macros pulled from script repositories (`Cor
   `Fischless.WindowsInput/` and `BetterGenshinImpact/Core/Input/`.
 - Two execution models, explained in `GameTask/ITaskTrigger.cs`: **triggers** for things that must
   look at many frames in a row, and **tasks** ("SoloTask", "Job") for flows that wait and sleep.
-  - `GameTask/TaskTriggerDispatcher.cs` runs a timer `Tick` (default every few tens of ms). Each tick
+  - `GameTask/TaskTriggerDispatcher.cs` runs a timer `Tick` (`Start(runtime, interval = 50)`, i.e. every 50 ms by default). Each tick
     captures one frame, wraps it in `CaptureContent` (with a frame index), and calls `OnCapture` on
     each enabled trigger in priority order. A trigger can be **exclusive** (only it runs) and can
     declare `IsBackgroundRunning` (runs while Genshin is not focused). Triggers are enabled by user
@@ -394,9 +394,10 @@ story skip, game tips, urgent commissions; `module/handler/info_handler.py`). Th
   (`fastNlMeansDenoising`) for emulators that dither.
 - `alas.py: run()`: `GameStuckError` / `GameTooManyClickError` → save error log, restart the game;
   `GameNotRunningError` → start it; `GamePageUnknownError` → notify; `RequestHumanTakeover` → stop and
-  notify; any other exception → save and notify. `save_error_log()` writes the **last ~60
-  screenshots** plus the log since the last task header to `./log/error/<timestamp>/`, with
-  sensitive info blurred (`module/handler/sensitive_info.py`).
+  notify; any other exception → save and notify. `save_error_log()` writes the **recent
+  screenshots** (ring buffer length `Error_ScreenshotLength`, clamped to
+  1–300; the docstring says 60) plus the log since the last task header to
+  `./log/error/<timestamp>/`, with sensitive info blurred (`module/handler/sensitive_info.py`).
 - Scheduling (`module/config/config.py: task_delay`): each task sets its own `NextRun` from
   `success` / `failure` intervals, the next server reset, explicit target times, or minutes; the loop
   runs pending tasks by priority and, while waiting, closes the game or goes to the main page
@@ -463,8 +464,9 @@ key (most recently run program) or the uninstall entries.
 ### Combat logic
 
 - One class per character (`src/char/*.py`, ~60 files) derived from `src/char/BaseChar.py`, created by
-  `CharFactory`; the task identifies the team by matching character portrait features and then calls
-  `get_current_char().perform()` in a loop while `in_combat()` (`src/task/AutoCombatTask.py`).
+  `CharFactory`; `get_char_by_pos` identifies each team slot by template-matching the portrait box
+  against all character templates (`find_best_match_in_box`, threshold 0.6); the combat task
+  then calls `get_current_char().perform()` in a loop while `in_combat()` (`src/task/AutoCombatTask.py`).
 - **Cooldowns from OCR with a timestamp** (`src/task/BaseCombatTask.py: refresh_cd / get_cd`): once
   per frame it OCRs the cooldown numbers under the skill icons (white text isolated to black, regex
   `cd_regex`), stores `{resonance, liberation, echo, time}` per character, and later computes
@@ -475,8 +477,10 @@ key (most recently run program) or the uninstall entries.
   16:9 layout anchored to the right).
 - `src/scene/WWScene.py`: a per-frame cache (`in_team`, `in_combat`, `cd_refreshed`) that is reset on
   every new frame, so many helpers can ask "are we in combat?" without recomputing.
-- In-combat detection (`src/combat/CombatCheck.py`) combines several signals: enemy health bar, the
-  target lock icon, boss name text, a countdown; with grace periods before deciding the fight ended.
+- In-combat detection (`src/combat/CombatCheck.py: do_check_in_combat`) combines several signals: a
+  target box, the enemy health bar, a re-target attempt with a timeout (30 s when a health bar is
+  seen), task-specific end conditions, and a grace period on the cloud version, before deciding the
+  fight ended.
 - Echo detection uses a YOLOv8 ONNX model (`assets/echo_model/echo.onnx`,
   `src/OnnxYolo8Detect.py` / `src/OpenVinoYolo8Detect.py`).
 - Popups and death: `close_revive_popup` tries the dialog buttons first and Esc only as a fallback,
@@ -519,8 +523,8 @@ simulated universe. The `one_dragon` package is shared with ZZZ-OneDragon.
   threshold, an `id_mark` flag (areas that identify the screen) and `goto_list` (screens a click
   leads to). `screen_loader.py` builds the graph and runs **Floyd–Warshall** to precompute routes
   between all screens.
-- Code refers to areas by name (`ScreenGuide.OE_DIFF_DROPDOWN`), so coordinates live in one data file
-  and a GUI dev tool edits them.
+- Code refers to areas by name (`ScreenGuide.OE_DIFF_DROPDOWN`), so coordinates live in one data file;
+  `src/one_dragon_qt/view/devtools/devtools_screen_manage_interface.py` is the GUI editor for them.
 
 ### Capture and input (`src/one_dragon/base/controller/`)
 
@@ -655,7 +659,8 @@ what is missing, roughly ordered by value for effort.
 7. **Colour-aware icon matching.** For command-card icons that differ mainly by colour or state
    (enabled vs greyed out, autocast on/off), use MAA's `RGBCount/HSVCount` idea: binarise screen
    window and template with the same HSV ranges, compute an F1 overlap, multiply by the normal
-   `TM_CCOEFF_NORMED` score. It is ~20 lines with OpenCV (`Matcher.cpp` lines ~200–300).
+   `TM_CCOEFF_NORMED` score. It is ~20 lines with OpenCV (the `RGBCount`/`HSVCount` branch at the end of
+   `Matcher::preproc_and_match` in `src/MaaCore/Vision/Matcher.cpp`).
 8. **OCR hygiene.** Add an `ocrReplace`-style table for known Windows-OCR misreads of unit and
    building names (MAA), and fuzzy matching by longest-common-subsequence ratio (SR-OD
    `lcs_percent`) instead of exact equality. Cache OCR results per frame in a scene object that is

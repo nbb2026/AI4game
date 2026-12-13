@@ -2,7 +2,7 @@
 
 These notes come from reading the source of eight open-source RL game projects (shallow clones, code read but never
 run). The question behind them is a practical one: could reinforcement learning help a bot that works only from
-screenshots, OCR and SendInput, like `1-War3/w3bot`, and if so, where?
+screenshots, OCR and SendInput, like `1-Game/1-War3/w3bot`, and if so, where?
 
 For each project I wrote down how the game is exposed to the learner, what the agent observes, what it can do, how it
 is rewarded, which algorithm and network it uses, and what compute or results the repo itself reports. Every claim
@@ -484,7 +484,7 @@ already reduced to a few numbers, and a cheap reset. Parts of our bots that fit 
 
 3. **Timing sub-skills: fishing, rhythm, QTE-style bars (Genshin).** These have second-long episodes and a clear
    success/fail signal on screen. But the control is usually low-dimensional, such as "press when the marker is in
-   the zone", and BetterGI already handles fishing with YOLO detection plus rules (`2-Genshin/BetterGI-notes.md`).
+   the zone", and BetterGI already handles fishing with YOLO detection plus rules (`1-Game/1-Genshin/BetterGI-notes.md`).
    For such tasks, **tuning a threshold or a small controller by search** is usually cheaper and more reliable than
    RL. RL only pays off if the dynamics are hard to model by hand, for example a tension bar with hidden physics, and
    resets are cheap.
