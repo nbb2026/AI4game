@@ -221,6 +221,34 @@ it as GBK and the log match never succeeds.
 It logs to `%USERPROFILE%\BetterGI-Schedule\schedule.log`. A test on 2026-11-30 ran 19:11:54 → 19:15:30:
 4/4 tasks, no errors, game closed afterwards.
 
+### Game updates (2026-12-16)
+
+On a version day the server refuses the old client: the game shows a notice at login, BetterGI confirms it
+(it logs it as the age-rating notice) and the game quits. Both runs on 2026-12-16 (7.2.0, server on 7.3.0) ended
+after 30 s with "Run over: game closed".
+
+So before BetterGI starts, the daily script dot-sources `scheduler/update-game.ps1` and calls
+`Update-GenshinIfNeeded`:
+
+1. compares `game_version` in `Genshin Impact Game\config.ini` with the `hk4e_cn` main tag from the launcher's
+   own API (`hyp-api.mihoyo.com/hyp/hyp-connect/api/getGameBranches?launcher_id=jGHBHlcOq1`). The older
+   `getGamePackages` endpoint still answers but reports 5.5.0, so it is not used;
+2. if older: opens the miHoYo Launcher (`D:\Program Files\miHoYo Launcher\launcher.exe`) and clicks
+   **更新游戏 (Update game)** at a fixed position relative to the window (83%, 88%);
+3. checks the click worked by the button's colour: yellow = Update / Start game, dark = Pause (downloading).
+   If it is already dark, a download is running and it does not click, which would pause it;
+4. every minute hovers the button and reads the progress panel with Windows OCR (the zh-Hans recognizer for the
+   stage, the en-GB one for the percent and time left, because the Chinese one garbles digits), and writes
+   `stage|percent|seconds left|time` to `%USERPROFILE%\BetterGI-Schedule\update-progress.txt` for the widget;
+5. when `config.ini` reports the new version, closes the launcher. Gives up after 150 min.
+
+The process write counters are useless for "is it downloading": at 13 MB/s download, the HYP processes
+reported about 2 MB/s of writes.
+
+The same script, run on its own, is the task **"BetterGI Game Update"** (no trigger), which the desktop widget's
+**Update** button starts. It does nothing while Genshin or the daily run is running. Like the daily script it has
+Chinese text, so it is saved as UTF-8 with BOM.
+
 ## Primogem reader (2026-12-12)
 
 `scripts/Primogems/` is a BetterGI JS script: it presses F3 (Wish screen), OCRs the top-right strip

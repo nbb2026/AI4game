@@ -55,6 +55,13 @@ function Close-PopupApps {
 }
 Close-PopupApps
 
+# A new game version must be installed first, or the game quits at login (update-game.ps1).
+try {
+    . (Join-Path $PSScriptRoot 'update-game.ps1')
+    Update-GenshinIfNeeded | Out-Null
+} catch { Log "Game update check failed: $($_.Exception.Message)" }
+Close-PopupApps
+
 # Run silently: system volume to the minimum (0%); the old level comes back when the run is over.
 # A failure here must not stop the run.
 $before = $null
