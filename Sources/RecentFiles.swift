@@ -307,7 +307,7 @@ struct FileColumn: View {
     }
 }
 
-// Two grid cells each way: 344×344, inset 8pt in a 360×360 window.
+// Two grid cells each way: 344×344, inset 8pt in a 360×360 window (as wide as the Genshin card).
 // Each column keeps 20 files, shows 7 and scrolls with the wheel / trackpad.
 struct RecentFilesWidgetView: View {
     @ObservedObject var store: FileStore

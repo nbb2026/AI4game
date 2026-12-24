@@ -6,12 +6,13 @@ import SwiftUI
 import AppKit
 
 enum WidgetKind: String, CaseIterable, Identifiable {
-    case claude, powerpoint, tree, sim, foot, stock, codex   // `powerpoint` is the Recent Files widget (name kept so saved settings carry over)
+    case claude, powerpoint, genshin, tree, sim, foot, stock, codex   // `powerpoint` is the Recent Files widget (name kept so saved settings carry over)
     var id: String { rawValue }
     var title: String {
         switch self {
         case .claude: return "Claude usage"
         case .powerpoint: return "Recent Files"
+        case .genshin: return "Genshin"
         case .tree: return "Folder Tree"
         case .sim: return "Simulation"
         case .foot: return "Footprints"
@@ -23,7 +24,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
     var size: NSSize {
         switch self {
         case .powerpoint: return NSSize(width: 360, height: 360)
-        case .sim: return NSSize(width: 360, height: 180)
+        case .genshin, .sim: return NSSize(width: 360, height: 180)
         case .tree, .stock: return NSSize(width: 360, height: 360)
         case .foot, .codex: return NSSize(width: 180, height: 180)
         default: return NSSize(width: 540, height: 180)
@@ -160,6 +161,23 @@ final class WidgetHostingView: NSHostingView<AnyView>, NSTextFieldDelegate {
             if next.type == .leftMouseUp {
                 var p = convert(event.locationInWindow, from: nil)
                 if !isFlipped { p.y = bounds.height - p.y }
+                if kind == .genshin {   // the update button, Run now and Schedule
+                    MainActor.assumeIsolated {
+                        let store = GenshinStore.shared
+                        var ids = ["refresh", "run", "schedule"]
+                        if store.status.updateAvailable && store.status.canUpdate { ids.append("update") }
+                        let hit = ids.first { store.frames[$0]?.insetBy(dx: -4, dy: -4).contains(p) == true }
+                        switch hit {
+                        case "refresh": store.refresh()
+                        // after this mouse-tracking loop ends, so the dialog gets the next clicks
+                        case "run": DispatchQueue.main.async { MainActor.assumeIsolated { store.confirmRunNow() } }
+                        case "schedule": DispatchQueue.main.async { MainActor.assumeIsolated { store.showSchedule() } }
+                        case "update": DispatchQueue.main.async { MainActor.assumeIsolated { store.confirmUpdate() } }
+                        default: break
+                        }
+                    }
+                    return
+                }
                 if kind == .sim {   // the only clickable thing is the update button
                     MainActor.assumeIsolated {
                         guard SimStore.shared.frames["refresh"]?.insetBy(dx: -5, dy: -5).contains(p) == true else { return }
@@ -457,6 +475,7 @@ final class WidgetManager: ObservableObject {
         switch kind {
         case .claude: view = AnyView(ClaudeWidgetView(store: Store.shared))
         case .powerpoint: view = AnyView(RecentFilesWidgetView(store: FileStore.shared))
+        case .genshin: view = AnyView(GenshinWidgetView(store: GenshinStore.shared))
         case .tree: view = AnyView(FolderTreeWidgetView(store: TreeStore.shared))
         case .sim: view = AnyView(SimulationWidgetView(store: SimStore.shared))
         case .foot: view = AnyView(FootprintsWidgetView(store: FootStore.shared))
@@ -539,7 +558,7 @@ final class WidgetManager: ObservableObject {
                    display: true)
     }
 
-    /// Claude: under the Weather widget. Recent Files: under Claude.
+    /// Claude: under the Weather widget. Recent Files: under Claude. Genshin: under Claude, right side.
     /// Otherwise the first free grid slot.
     func placeDefault(_ kind: WidgetKind) {
         let sys = systemWidgets()
@@ -547,6 +566,12 @@ final class WidgetManager: ObservableObject {
         func free(_ r: CGRect) -> Bool {
             let bottom = screenHeight - (NSScreen.screens.first?.visibleFrame.minY ?? 0)
             return r.maxY <= bottom && !others.contains { $0.insetBy(dx: 10, dy: 10).intersects(r) }
+        }
+        // Genshin (two cells wide): the right two-thirds under the Claude card, beside a one-cell widget.
+        if kind == .genshin, let c = windows[.claude], c.isVisible {
+            let a = cgRect(c)
+            let r = CGRect(x: a.minX + cell, y: a.maxY, width: kind.size.width, height: kind.size.height)
+            if free(r) { setTopLeft(kind, r.minX, r.minY); return }
         }
         var anchor: CGRect?
         if anchor == nil, kind != .claude, let c = windows[.claude], c.isVisible { anchor = cgRect(c) }

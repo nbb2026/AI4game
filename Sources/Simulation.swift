@@ -7,7 +7,7 @@
 // has mumax lines: runs done = its "done in" lines since the last "start", runs in all = its "mumax n/N" lines;
 // a run is going while a mumax3 process exists.
 // Settings (UserDefaults): `sim.root` = the project folder on the PC (required, ASCII path, written with forward slashes: D:/my project),
-// `sim.host` = ssh alias (default "winpc").
+// `sim.host` = ssh alias (default: the Genshin card's host, else "winpc").
 
 import SwiftUI
 import AppKit
@@ -160,7 +160,7 @@ final class SimStore: ObservableObject {
         guard !busy, let root, !root.isEmpty else { return }
         busy = true
         lastTry = Date()
-        let host = d.string(forKey: "sim.host") ?? "winpc"
+        let host = d.string(forKey: "sim.host") ?? d.string(forKey: "genshin.host") ?? "winpc"
         let script = Self.script.replacingOccurrences(of: "__ROOT__", with: root.replacingOccurrences(of: "'", with: "''"))
         Task.detached {
             let result = Self.query(host: host, script: script)
