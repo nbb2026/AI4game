@@ -552,7 +552,7 @@ struct MenuLabel: View {
 struct Ring: View {
     let limit: LimitInfo
     let now: Date
-    var diameter: CGFloat = 54
+    let diameter: CGFloat
     var shortTitle: String {
         switch limit.id {
         case "five_hour": return "5-hour"
@@ -569,18 +569,19 @@ struct Ring: View {
     }
     var body: some View {
         let color = barColor(limit.utilization)
-        VStack(spacing: 3) {
+        VStack(spacing: 0) {
             ZStack {
-                Circle().stroke(Color.primary.opacity(0.1), lineWidth: 6)
+                Circle().stroke(Color.primary.opacity(0.1), lineWidth: 5)
                 Circle()
                     .trim(from: 0, to: max(0.005, min(limit.remaining, 100) / 100))
-                    .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(Int(limit.remaining.rounded()))%")
-                    .font(.system(size: diameter > 48 ? 14 : 11, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(limit.utilization >= 90 ? Color.red : Color.primary)
             }
             .frame(width: diameter, height: diameter)
+            .padding(.bottom, 4)
             Text(shortTitle + " left").font(.system(size: 10, weight: .semibold)).lineLimit(1)
             Text(resetShort).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary)
         }
@@ -614,18 +615,19 @@ struct MemoryRing: View {
         let m = MemoryUsage.read()
         let pct = m.map { $0.used / $0.total * 100 } ?? 0
         let color = barColor(pct)
-        VStack(spacing: 3) {
+        VStack(spacing: 0) {
             ZStack {
-                Circle().stroke(Color.primary.opacity(0.1), lineWidth: 6)
+                Circle().stroke(Color.primary.opacity(0.1), lineWidth: 5)
                 Circle()
                     .trim(from: 0, to: max(0.005, min(pct, 100) / 100))
-                    .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(Int(pct.rounded()))%")
-                    .font(.system(size: diameter > 48 ? 14 : 11, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(pct >= 90 ? Color.red : Color.primary)
             }
             .frame(width: diameter, height: diameter)
+            .padding(.bottom, 4)
             Text("RAM").font(.system(size: 10, weight: .semibold)).lineLimit(1)
             Text(m.map { String(format: "%.1f / %.0f GB", $0.used / 1_073_741_824, $0.total / 1_073_741_824) } ?? " ")
                 .font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
@@ -635,51 +637,75 @@ struct MemoryRing: View {
     }
 }
 
-// Three grid cells wide (524×164 card, inset 8pt in a 540×180 window): the Mac's RAM and the usage rings
-// on the left, the sessions on the right.
+// Three grid cells wide (524×164 card, inset 8pt in a 540×180 window): the quota rings on the left, Claude above
+// Codex (with the Mac's RAM in the last place of the Codex row), and the Claude sessions on the right.
 struct ClaudeWidgetView: View {
     @ObservedObject var store: Store
+    @ObservedObject var codex: CodexStore
+    private let ring: CGFloat = 36
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             HStack(alignment: .top, spacing: 12) {
-                // Left: title + usage rings
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
-                        Text("✳︎").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
-                        Text("Claude")
-                    }
-                    .font(.system(size: 14, weight: .bold))
-                    Spacer(minLength: 0)
-                    if let err = store.limitError {
-                        Label(store.signingIn ? "Finish signing in in your browser…" : err,
-                              systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 10)).foregroundStyle(.orange).lineLimit(4)
-                        if store.needsLogin && !store.signingIn {
-                            CardButton(id: "signin", title: "Sign in", symbol: "person.crop.circle.badge.checkmark",
-                                       prominent: true)
+                        brand("Claude") {
+                            Text("✳︎").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
                         }
-                    } else if store.limits.isEmpty {
-                        Text("Loading usage…").font(.system(size: 10)).foregroundStyle(.secondary)
-                    } else {
-                        HStack(alignment: .top, spacing: 4) {
-                            MemoryRing(now: ctx.date, diameter: store.limits.count > 3 ? 42 : 54)
-                            ForEach(store.limits) {
-                                Ring(limit: $0, now: ctx.date, diameter: store.limits.count > 3 ? 42 : 54)
+                        if let err = store.limitError {
+                            Label(store.signingIn ? "Finish signing in in your browser…" : err,
+                                  systemImage: "exclamationmark.triangle")
+                                .font(.system(size: 10)).foregroundStyle(.orange).lineLimit(4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if store.needsLogin && !store.signingIn {
+                                CardButton(id: "signin", title: "Sign in", symbol: "person.crop.circle.badge.checkmark",
+                                           prominent: true).fixedSize()
                             }
+                        } else if store.limits.isEmpty {
+                            Text("Loading usage…").font(.system(size: 10)).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(store.limits) { Ring(limit: $0, now: ctx.date, diameter: ring) }
                         }
                     }
+                    .frame(height: 64)
                     Spacer(minLength: 0)
+                    HStack(spacing: 4) {
+                        brand("Codex") {
+                            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color(red: 0.06, green: 0.64, blue: 0.5))
+                        }
+                        // As many places as the Claude row, so the rings line up; RAM takes the last one.
+                        let places = max(3, store.limitError == nil ? store.limits.count : 0)
+                        if codex.limits.isEmpty {
+                            Text(codex.error ?? "Loading usage…").font(.system(size: 10)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            MemoryRing(now: ctx.date, diameter: ring).frame(width: 74)
+                        } else {
+                            ForEach(codex.limits) { Ring(limit: $0, now: ctx.date, diameter: ring) }
+                                .opacity(codex.error == nil ? 1 : 0.5)   // old numbers: the last update failed
+                                .help(codex.error.map { "Last update failed: \($0)" } ?? "")
+                            ForEach(0..<max(0, places - 1 - codex.limits.count), id: \.self) { _ in
+                                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                            }
+                            MemoryRing(now: ctx.date, diameter: ring)
+                        }
+                    }
+                    .frame(height: 64)
                 }
-                .frame(width: 290, alignment: .leading)
+                .frame(width: 290, height: 136, alignment: .leading)
 
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
 
                 // Right: sessions
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(store.busyCount > 0 ? "\(store.busyCount) WORKING" : "ALL IDLE")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(store.busyCount > 0 ? Color.green : Color.secondary)
+                    HStack(spacing: 0) {
+                        Text(store.busyCount > 0 ? "\(store.busyCount) WORKING" : "ALL IDLE")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(store.busyCount > 0 ? Color.green : Color.secondary)
+                        Spacer(minLength: 0)
+                        RefreshChip(showsLabel: false, busy: codex.busy).padding(.vertical, -5)   // Claude and Codex
+                    }
                     let all = store.orderedSessions
                     let rowH = Store.sessionRowHeight, shown = CGFloat(Store.sessionRowsShown) * rowH
                     let maxOffset = store.maxSessionScroll
@@ -736,7 +762,7 @@ struct ClaudeWidgetView: View {
                 MainActor.assumeIsolated { Store.shared.frames = frames }
             }
             .contextMenu {
-                Button("Refresh usage") { Task { await store.refreshLimits(force: true) } }
+                Button("Refresh usage") { refresh() }
                 if store.needsLogin { Button("Sign in to Claude") { store.signIn() } }
                 Button("Move under Weather") { WidgetManager.shared.placeDefault(.claude) }
                 Button("Hide this widget") { WidgetManager.shared.setVisible(.claude, false) }
@@ -744,6 +770,20 @@ struct ClaudeWidgetView: View {
             }
             .padding(8)
         }
+    }
+
+    private func brand<Icon: View>(_ name: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 4) {
+            icon().frame(width: 14)
+            Text(name).fixedSize()
+        }
+        .font(.system(size: 13, weight: .bold))
+        .frame(width: 64, alignment: .leading)
+    }
+
+    func refresh() {
+        Task { await store.refreshLimits(force: true) }
+        codex.refresh()
     }
 
     func elapsedShort(_ since: Date?, _ now: Date) -> String {

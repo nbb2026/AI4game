@@ -6,18 +6,17 @@ import SwiftUI
 import AppKit
 
 enum WidgetKind: String, CaseIterable, Identifiable {
-    case claude, powerpoint, genshin, tree, sim, foot, stock, codex   // `powerpoint` is the Recent Files widget (name kept so saved settings carry over)
+    case claude, powerpoint, genshin, tree, sim, foot, stock   // `powerpoint` is the Recent Files widget (name kept so saved settings carry over)
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .claude: return "Claude usage"
+        case .claude: return "Claude & Codex usage"
         case .powerpoint: return "Recent Files"
         case .genshin: return "Genshin"
         case .tree: return "Folder Tree"
         case .sim: return "Simulation"
         case .foot: return "Footprints"
         case .stock: return "Stocks"
-        case .codex: return "Codex usage"
         }
     }
     // Window size = card + 8pt inset on each side, like the system widgets' grid cells.
@@ -26,7 +25,7 @@ enum WidgetKind: String, CaseIterable, Identifiable {
         case .powerpoint: return NSSize(width: 360, height: 360)
         case .genshin, .sim: return NSSize(width: 360, height: 180)
         case .tree, .stock: return NSSize(width: 360, height: 360)
-        case .foot, .codex: return NSSize(width: 180, height: 180)
+        case .foot: return NSSize(width: 180, height: 180)
         default: return NSSize(width: 540, height: 180)
         }
     }
@@ -185,13 +184,6 @@ final class WidgetHostingView: NSHostingView<AnyView>, NSTextFieldDelegate {
                     }
                     return
                 }
-                if kind == .codex {   // only the update button
-                    MainActor.assumeIsolated {
-                        guard CodexStore.shared.frames["refresh"]?.insetBy(dx: -5, dy: -5).contains(p) == true else { return }
-                        CodexStore.shared.refresh()
-                    }
-                    return
-                }
                 if kind == .stock {   // the update button, or a row: opens that stock's page
                     MainActor.assumeIsolated { StockStore.shared.click(at: p) }
                     return
@@ -205,11 +197,15 @@ final class WidgetHostingView: NSHostingView<AnyView>, NSTextFieldDelegate {
                     MainActor.assumeIsolated { TreeStore.shared.click(at: q, count: clicks) }
                     return
                 }
-                if kind == .claude {   // "Sign in" (shown when the CLI is signed out), or a row of the session list
+                if kind == .claude {   // "Sign in" (shown when the CLI is signed out), the update button, or a row of the session list
                     let clicks = event.clickCount
                     MainActor.assumeIsolated {
                         let store = Store.shared
                         if store.needsLogin, store.frames["signin"]?.insetBy(dx: -3, dy: -3).contains(p) == true { store.signIn() }
+                        else if store.frames["refresh"]?.insetBy(dx: -5, dy: -5).contains(p) == true {
+                            Task { await store.refreshLimits(force: true) }
+                            CodexStore.shared.refresh()
+                        }
                         else { store.clickSession(at: p, count: clicks) }
                     }
                     return
@@ -473,14 +469,13 @@ final class WidgetManager: ObservableObject {
         if let w = windows[kind] { w.orderFront(nil); return }
         let view: AnyView
         switch kind {
-        case .claude: view = AnyView(ClaudeWidgetView(store: Store.shared))
+        case .claude: view = AnyView(ClaudeWidgetView(store: Store.shared, codex: CodexStore.shared))
         case .powerpoint: view = AnyView(RecentFilesWidgetView(store: FileStore.shared))
         case .genshin: view = AnyView(GenshinWidgetView(store: GenshinStore.shared))
         case .tree: view = AnyView(FolderTreeWidgetView(store: TreeStore.shared))
         case .sim: view = AnyView(SimulationWidgetView(store: SimStore.shared))
         case .foot: view = AnyView(FootprintsWidgetView(store: FootStore.shared))
         case .stock: view = AnyView(StocksWidgetView(store: StockStore.shared))
-        case .codex: view = AnyView(CodexWidgetView(store: CodexStore.shared))
         }
         let host = WidgetHostingView(rootView: AnyView(CardChrome(content: view)))
         host.kind = kind

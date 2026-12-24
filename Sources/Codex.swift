@@ -1,10 +1,9 @@
-// Codex widget: how much of the Codex plan limits is left: the 5-hour window and the weekly one, each with the
+// Codex quota, shown on the Claude card (Claude.swift): how much of the Codex plan limits is left: the 5-hour window and the weekly one, each with the
 // time until it resets. The numbers come from OpenAI's own Codex command-line tool (`codex app-server`, request
 // `account/rateLimits/read`), which uses its own login; this app never reads that login. Every 5 minutes, and
 // when a window resets. The tool is the one inside the ChatGPT app, or a separately installed `codex`.
 
-import SwiftUI
-import AppKit
+import Foundation
 
 @MainActor
 final class CodexStore: ObservableObject {
@@ -13,7 +12,6 @@ final class CodexStore: ObservableObject {
     @Published var fetched: Date?
     @Published var busy = false
     @Published var error: String?
-    var frames: [String: CGRect] = [:]    // the refresh button, for click hit-testing
     private var timer: Timer?
     private var lastTry = Date.distantPast
     private let d = UserDefaults.standard
@@ -141,61 +139,5 @@ final class CodexStore: ObservableObject {
             }
         }
         return out.isEmpty ? nil : out
-    }
-}
-
-// MARK: - View
-
-// One grid cell: 164×164 card, inset 8pt in a 180×180 window.
-struct CodexWidgetView: View {
-    @ObservedObject var store: CodexStore
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 20)) { ctx in
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 11, weight: .bold)).foregroundStyle(Color(red: 0.06, green: 0.64, blue: 0.5))
-                    Text("Codex").font(.system(size: 14, weight: .bold)).fixedSize()
-                    Spacer(minLength: 0)
-                    RefreshChip(showsLabel: false, busy: store.busy)
-                }
-                Spacer(minLength: 0)
-                if store.limits.isEmpty {
-                    Text(store.error ?? "Loading usage…").font(.system(size: 10))
-                        .foregroundStyle(store.error == nil ? Color.secondary : Color.orange)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    HStack(alignment: .top, spacing: 4) {
-                        ForEach(store.limits) { Ring(limit: $0, now: ctx.date) }
-                    }
-                }
-                Spacer(minLength: 0)
-                Text(footer(ctx.date)).font(.system(size: 9).monospacedDigit()).lineLimit(1)
-                    .foregroundStyle(store.error != nil && !store.limits.isEmpty ? Color.orange : Color.secondary)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, 14).padding(.top, 13).padding(.bottom, 10)
-            .frame(width: 164, height: 164, alignment: .topLeading)
-            .background(CardBackground())
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .onPreferenceChange(RowFramesKey.self) { frames in
-                MainActor.assumeIsolated { store.frames = frames }
-            }
-            .contextMenu {
-                Button("Refresh now") { store.refresh() }
-                Divider()
-                Button("Hide this widget") { WidgetManager.shared.setVisible(.codex, false) }
-                Button("Quit MacBook Desktop Widget") { NSApp.terminate(nil) }
-            }
-            .padding(8)
-        }
-    }
-
-    func footer(_ now: Date) -> String {
-        guard let f = store.fetched, !store.limits.isEmpty else { return " " }
-        if let e = store.error { return e }
-        let m = Int(now.timeIntervalSince(f) / 60)
-        return m < 1 ? "updated just now" : m < 60 ? "updated \(m) min ago" : "updated \(m / 60) h ago"
     }
 }
