@@ -24,7 +24,8 @@ struct SessionInfo: Identifiable {
 
 struct LimitInfo: Identifiable {
     let id: String       // API key, e.g. five_hour, seven_day, seven_day_opus
-    let utilization: Double
+    let utilization: Double    // percent used, as reported
+    var remaining: Double { max(0, 100 - utilization) }   // percent left: what the cards, panel and menu bar show
     let resetsAt: Date?
     var label: String? = nil   // set for per-model / per-surface limits, e.g. "Weekly · Fable"
 
@@ -427,7 +428,7 @@ struct LimitRow: View {
             HStack {
                 Text(limit.title).font(.system(size: 12, weight: .medium))
                 Spacer()
-                Text("\(Int(limit.utilization.rounded()))%")
+                Text("\(Int(limit.remaining.rounded()))% left")
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(barColor(limit.utilization))
             }
@@ -435,7 +436,7 @@ struct LimitRow: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.primary.opacity(0.1))
                     Capsule().fill(barColor(limit.utilization))
-                        .frame(width: max(4, g.size.width * min(limit.utilization, 100) / 100))
+                        .frame(width: max(4, g.size.width * min(limit.remaining, 100) / 100))
                 }
             }.frame(height: 6)
             Text(resetText(limit.resetsAt, now: now))
@@ -504,7 +505,7 @@ struct Panel: View {
                         }
                         ForEach(store.limits) { LimitRow(limit: $0, now: ctx.date) }
                     }.padding(4)
-                } label: { Text("Plan usage").font(.system(size: 11, weight: .semibold)) }
+                } label: { Text("Plan quota left").font(.system(size: 11, weight: .semibold)) }
 
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
@@ -540,7 +541,7 @@ struct Panel: View {
 struct MenuLabel: View {
     @ObservedObject var store: Store
     var body: some View {
-        let pct = store.fiveHour.map { "\(Int($0.utilization.rounded()))%" } ?? "–"
+        let pct = store.fiveHour.map { "\(Int($0.remaining.rounded()))%" } ?? "–"
         Text(store.busyCount > 0 ? "✳︎ \(store.busyCount) · \(pct)" : "✳︎ \(pct)")
             .monospacedDigit()
     }
@@ -572,15 +573,15 @@ struct Ring: View {
             ZStack {
                 Circle().stroke(Color.primary.opacity(0.1), lineWidth: 6)
                 Circle()
-                    .trim(from: 0, to: max(0.005, min(limit.utilization, 100) / 100))
+                    .trim(from: 0, to: max(0.005, min(limit.remaining, 100) / 100))
                     .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Text("\(Int(limit.utilization.rounded()))%")
+                Text("\(Int(limit.remaining.rounded()))%")
                     .font(.system(size: diameter > 48 ? 14 : 11, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(limit.utilization >= 90 ? Color.red : Color.primary)
             }
             .frame(width: diameter, height: diameter)
-            Text(shortTitle).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+            Text(shortTitle + " left").font(.system(size: 10, weight: .semibold)).lineLimit(1)
             Text(resetShort).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
