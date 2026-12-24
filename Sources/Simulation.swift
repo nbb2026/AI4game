@@ -286,7 +286,7 @@ struct SimRing: View {
     let sub: String
     let fraction: Double?
     let color: Color
-    var diameter: CGFloat = 50
+    var diameter: CGFloat = 48
 
     var body: some View {
         VStack(spacing: 3) {
@@ -304,7 +304,7 @@ struct SimRing: View {
             }
             .frame(width: diameter, height: diameter)
             Text(title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-            Text(sub).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            Text(sub).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
     }
@@ -314,6 +314,24 @@ enum SimText {
     static func span(_ seconds: Double) -> String {
         let m = max(0, Int(seconds / 60))
         return m < 60 ? "\(m) min" : "\(m / 60) h \(m % 60) min"
+    }
+}
+
+/// The Mac's memory in use, as Activity Monitor counts "Memory Used": app memory + wired + compressed.
+enum MemoryUsage {
+    static func read() -> (used: Double, total: Double)? {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let ok = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard ok == KERN_SUCCESS else { return nil }
+        let page = Double(vm_kernel_page_size)
+        let app = Double(stats.internal_page_count) - Double(stats.purgeable_count)
+        let used = (app + Double(stats.wire_count) + Double(stats.compressor_page_count)) * page
+        return (used, Double(ProcessInfo.processInfo.physicalMemory))
     }
 }
 
@@ -354,6 +372,11 @@ struct SimulationWidgetView: View {
                                 color: .blue)
                         SimRing(title: "GPU", sub: load(s.gpuTemp), fraction: s.gpu.map { Double($0) / 100 },
                                 color: .blue)
+                        // This Mac's own memory; the other rings are about the PC.
+                        let ram = MemoryUsage.read()
+                        SimRing(title: "Mac RAM",
+                                sub: ram.map { String(format: "%.1f / %.0f GB", $0.used / 1_073_741_824, $0.total / 1_073_741_824) } ?? " ",
+                                fraction: ram.map { $0.used / $0.total }, color: barColor((ram.map { $0.used / $0.total } ?? 0) * 100))
                     }
                     Spacer(minLength: 4)
                     Text(footer(s, now)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)

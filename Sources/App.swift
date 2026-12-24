@@ -1,9 +1,9 @@
 // MacBook Desktop Widget — desktop widgets for macOS that sit alongside the system widgets:
-//   • Claude & Codex: plan quota left (5-hour, weekly) of both, RAM, and Claude Code session status  (Claude.swift, Codex.swift)
+//   • Claude & Codex: plan quota left (5-hour, weekly) of both, and Claude Code session status  (Claude.swift, Codex.swift)
 //   • Recent Files: recently opened PowerPoint files and PDFs, double-click to open  (RecentFiles.swift)
 //   • Genshin: status of the daily BetterGI run on a Windows PC (over ssh) and the Primogem count  (Genshin.swift)
 //   • Folder Tree: a folder drawn as a left-to-right tree you can expand by clicking  (FolderTree.swift)
-//   • Simulation: progress of a batch of Monte-Carlo runs on a Windows PC, read over ssh  (Simulation.swift)
+//   • Simulation: progress of a batch of Monte-Carlo runs on a Windows PC, read over ssh, and the Mac's RAM  (Simulation.swift)
 //   • Stocks: price lines (1 week to 5 years) of a few U.S. stocks, from Yahoo Finance  (Stocks.swift)
 //   • Footprints: the places you have been on a world map; click to open the full map  (Footprints.swift)
 // Shared window / placement / snapping code is in Widgets.swift.

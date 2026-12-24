@@ -589,56 +589,8 @@ struct Ring: View {
     }
 }
 
-/// The Mac's memory in use, as Activity Monitor counts "Memory Used": app memory + wired + compressed.
-enum MemoryUsage {
-    static func read() -> (used: Double, total: Double)? {
-        var stats = vm_statistics64()
-        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
-        let ok = withUnsafeMutablePointer(to: &stats) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
-            }
-        }
-        guard ok == KERN_SUCCESS else { return nil }
-        let page = Double(vm_kernel_page_size)
-        let app = Double(stats.internal_page_count) - Double(stats.purgeable_count)
-        let used = (app + Double(stats.wire_count) + Double(stats.compressor_page_count)) * page
-        return (used, Double(ProcessInfo.processInfo.physicalMemory))
-    }
-}
-
-/// The RAM ring, in the same style as the usage rings.
-struct MemoryRing: View {
-    let now: Date
-    let diameter: CGFloat
-    var body: some View {
-        let m = MemoryUsage.read()
-        let pct = m.map { $0.used / $0.total * 100 } ?? 0
-        let color = barColor(pct)
-        VStack(spacing: 0) {
-            ZStack {
-                Circle().stroke(Color.primary.opacity(0.1), lineWidth: 5)
-                Circle()
-                    .trim(from: 0, to: max(0.005, min(pct, 100) / 100))
-                    .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(Int(pct.rounded()))%")
-                    .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(pct >= 90 ? Color.red : Color.primary)
-            }
-            .frame(width: diameter, height: diameter)
-            .padding(.bottom, 4)
-            Text("RAM").font(.system(size: 10, weight: .semibold)).lineLimit(1)
-            Text(m.map { String(format: "%.1f / %.0f GB", $0.used / 1_073_741_824, $0.total / 1_073_741_824) } ?? " ")
-                .font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .help("Memory used on this Mac (app memory + wired + compressed), as in Activity Monitor")
-    }
-}
-
 // Three grid cells wide (524×164 card, inset 8pt in a 540×180 window): the quota rings on the left, Claude above
-// Codex (with the Mac's RAM in the last place of the Codex row), and the Claude sessions on the right.
+// Codex, and the Claude sessions on the right.
 struct ClaudeWidgetView: View {
     @ObservedObject var store: Store
     @ObservedObject var codex: CodexStore
@@ -675,20 +627,18 @@ struct ClaudeWidgetView: View {
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(Color(red: 0.06, green: 0.64, blue: 0.5))
                         }
-                        // As many places as the Claude row, so the rings line up; RAM takes the last one.
+                        // As many places as the Claude row, so the rings line up.
                         let places = max(3, store.limitError == nil ? store.limits.count : 0)
                         if codex.limits.isEmpty {
                             Text(codex.error ?? "Loading usage…").font(.system(size: 10)).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            MemoryRing(now: ctx.date, diameter: ring).frame(width: 74)
                         } else {
                             ForEach(codex.limits) { Ring(limit: $0, now: ctx.date, diameter: ring) }
                                 .opacity(codex.error == nil ? 1 : 0.5)   // old numbers: the last update failed
                                 .help(codex.error.map { "Last update failed: \($0)" } ?? "")
-                            ForEach(0..<max(0, places - 1 - codex.limits.count), id: \.self) { _ in
+                            ForEach(0..<max(0, places - codex.limits.count), id: \.self) { _ in
                                 Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
                             }
-                            MemoryRing(now: ctx.date, diameter: ring)
                         }
                     }
                     .frame(height: 64)
