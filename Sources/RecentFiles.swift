@@ -1,4 +1,4 @@
-// Recent Files widget: recently opened PowerPoint files (left column) and PDFs (right column).
+// Recent Files widget: recently opened PowerPoint files, Word files and PDFs, one column each.
 // Click selects, double-click opens, a click on the selected file or Return renames it in place (Return twice
 // opens); after a click ↑/↓ move within a column, ←/→ switch column.
 // Data comes from Spotlight's "last opened" date (kMDItemLastUsedDate).
@@ -23,16 +23,23 @@ final class FileStore: ObservableObject {
     static let rowHeight: CGFloat = 39
     static let rowsShown = 7                 // rows in view; the rest scroll
     nonisolated static let pptExtensions: Set<String> = ["ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm"]
+    nonisolated static let wordExtensions: Set<String> = ["doc", "docx", "docm", "dot", "dotx", "dotm"]
+    nonisolated static let wordTypes = ["org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc",
+                                        "org.openxmlformats.wordprocessingml.document.macroenabled",
+                                        "org.openxmlformats.wordprocessingml.template", "com.microsoft.word.dot",
+                                        "org.openxmlformats.wordprocessingml.template.macroenabled"]
 
     @Published var decks: [RecentFile] = []
+    @Published var docs: [RecentFile] = []
     @Published var pdfs: [RecentFile] = []
     @Published var selected: String?
     var rowFrames: [String: CGRect] = [:]     // row frames in the hosting view, for click handling;
-                                              // "col.0" / "col.1" are the visible parts of the two lists
-    @Published var scroll: [CGFloat] = [0, 0] // per column, in points from the top
+                                              // "col.0" … "col.2" are the visible parts of the lists
+    @Published var scroll: [CGFloat] = [0, 0, 0] // per column, in points from the top
 
     /// Columns left to right, for keyboard navigation.
-    var columns: [[String]] { [decks.map(\.id), pdfs.map(\.id)] }
+    var columns: [[String]] { [decks.map(\.id), docs.map(\.id), pdfs.map(\.id)] }
+    var all: [RecentFile] { decks + docs + pdfs }
 
     private var timer: Timer?
     private var running = false
@@ -51,11 +58,13 @@ final class FileStore: ObservableObject {
         Task.detached {
             // Off the main thread: the first access waits on a macOS permission prompt.
             if !Self.askedForAccess { Self.askedForAccess = true; Self.requestFolderAccess() }
-            let decks = Self.search(type: "public.presentation", extensions: Self.pptExtensions)
-            let pdfs = Self.search(type: "com.adobe.pdf", extensions: ["pdf"])
+            let decks = Self.search(types: ["public.presentation"], extensions: Self.pptExtensions)
+            let docs = Self.search(types: Self.wordTypes, extensions: Self.wordExtensions)
+            let pdfs = Self.search(types: ["com.adobe.pdf"], extensions: ["pdf"])
             await MainActor.run {
                 self.running = false
                 if decks != self.decks { self.decks = decks }
+                if docs != self.docs { self.docs = docs }
                 if pdfs != self.pdfs { self.pdfs = pdfs }
             }
         }
@@ -75,10 +84,11 @@ final class FileStore: ObservableObject {
         }
     }
 
-    nonisolated static func search(type: String, extensions: Set<String>) -> [RecentFile] {
+    nonisolated static func search(types: [String], extensions: Set<String>) -> [RecentFile] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-        p.arguments = ["-0", "kMDItemContentTypeTree == \"\(type)\" && kMDItemLastUsedDate >= $time.today(-365)"]
+        let kinds = types.map { "kMDItemContentTypeTree == \"\($0)\"" }.joined(separator: " || ")
+        p.arguments = ["-0", "(\(kinds)) && kMDItemLastUsedDate >= $time.today(-365)"]
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
         do { try p.run() } catch { return [] }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
@@ -134,7 +144,7 @@ final class FileStore: ObservableObject {
         func renamed(_ list: [RecentFile]) -> [RecentFile] {
             list.map { $0.id == path ? RecentFile(id: target.path, name: stem, folder: $0.folder, lastUsed: $0.lastUsed) : $0 }
         }
-        decks = renamed(decks); pdfs = renamed(pdfs)
+        decks = renamed(decks); docs = renamed(docs); pdfs = renamed(pdfs)
         selected = target.path
         return true
     }
@@ -149,14 +159,14 @@ final class FileStore: ObservableObject {
 
     /// Scroll wheel / trackpad over a column (`p` in card-window coordinates, top-left origin).
     func scrollBy(_ dy: CGFloat, at p: CGPoint) {
-        guard let col = (0..<2).first(where: { rowFrames["col.\($0)"]?.contains(p) == true }) else { return }
+        guard let col = columns.indices.first(where: { rowFrames["col.\($0)"]?.contains(p) == true }) else { return }
         let new = min(max(0, offset(col) - dy), maxScroll(col))
         if new != scroll[col] { scroll[col] = new }
     }
 
     /// The file under a click, if its row is in view.
     func hit(_ p: CGPoint) -> String? {
-        guard (0..<2).contains(where: { rowFrames["col.\($0)"]?.contains(p) == true }) else { return nil }
+        guard columns.indices.contains(where: { rowFrames["col.\($0)"]?.contains(p) == true }) else { return nil }
         return rowFrames.first { !$0.key.hasPrefix("col.") && $0.value.contains(p) }?.key
     }
 
@@ -259,7 +269,7 @@ struct FileRow: View {
 }
 
 struct FileColumn: View {
-    let index: Int          // 0 PowerPoint, 1 PDF
+    let index: Int          // 0 PowerPoint, 1 Word, 2 PDF
     let title: String
     let symbol: String
     let tint: Color
@@ -307,7 +317,7 @@ struct FileColumn: View {
     }
 }
 
-// Two grid cells each way: 344×344, inset 8pt in a 360×360 window (as wide as the Genshin card).
+// Three grid cells wide, two high: 524×344, inset 8pt in a 540×360 window (as wide as the Claude card).
 // Each column keeps 20 files, shows 7 and scrolls with the wheel / trackpad.
 struct RecentFilesWidgetView: View {
     @ObservedObject var store: FileStore
@@ -330,15 +340,21 @@ struct RecentFilesWidgetView: View {
                                empty: "No recent presentations",
                                offset: store.offset(0), maxOffset: store.maxScroll(0))
                     Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
-                    FileColumn(index: 1, title: "PDF", symbol: "doc.richtext.fill",
+                    FileColumn(index: 1, title: "Word", symbol: "doc.text.fill",
+                               tint: Color(red: 0.17, green: 0.40, blue: 0.75),
+                               files: store.docs, selected: store.selected, now: ctx.date,
+                               empty: "No recent documents",
+                               offset: store.offset(1), maxOffset: store.maxScroll(1))
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
+                    FileColumn(index: 2, title: "PDF", symbol: "doc.richtext.fill",
                                tint: Color(red: 0.86, green: 0.20, blue: 0.18),
                                files: store.pdfs, selected: store.selected, now: ctx.date,
                                empty: "No recent PDFs",
-                               offset: store.offset(1), maxOffset: store.maxScroll(1))
+                               offset: store.offset(2), maxOffset: store.maxScroll(2))
                 }
             }
             .padding(14)
-            .frame(width: 344, height: 344, alignment: .topLeading)
+            .frame(width: 524, height: 344, alignment: .topLeading)
             .background(CardBackground())
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .onPreferenceChange(RowFramesKey.self) { frames in
