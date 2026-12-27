@@ -1,16 +1,23 @@
-// Simulation widget: progress of simulation jobs on a Windows PC, read over ssh: Monte-Carlo runs of the Python
-// program and micromagnetic runs of mumax3.
+// Simulation widget: this Mac and up to two Windows PCs, one row each: load, temperature and memory, the progress of
+// the simulation job (Monte-Carlo runs of the Python program, micromagnetic runs of mumax3; read over ssh), and how
+// many standard jobs of each kind the computer finishes per hour.
 // It expects this layout in the project folder: launcher logs `_remote\run_*.log` with lines such as
 // "python <run> started", "mumax <run> done in 12.3 min", "mumax 3/12", "pause until <time>", "resume", "all done";
 // finished Python runs in `results\<job>\maps\*.json` (or `results\<job>\python_v5\maps\*.json`), their number
 // from `batches\<job>.json`. Python counts the results folder written last. Mumax is read from the newest log that
 // has mumax lines: runs done = its "done in" lines since the last "start", runs in all = its "mumax n/N" lines;
 // a run is going while a mumax3 process exists.
-// Settings (UserDefaults): `sim.root` = the project folder on the PC (required, ASCII path, written with forward slashes: D:/my project),
-// `sim.host` = ssh alias (default: the Genshin card's host, else "winpc").
+// Settings (UserDefaults): `sim.machines`, an array of dictionaries, one per PC:
+//   ssh   = what to pass to ssh: an alias, or options and user@host
+//   root  = the project folder on that PC (ASCII path, written with forward slashes: D:/my project)
+//   name  = shown on the card (optional; default: its GPU)
+//   mc, mumax = measured minutes per standard run (optional): one Monte-Carlo map of 300 x 300 sites and 10 000 steps
+//           (with several workers: elapsed time / runs), and one mumax relax() of 1024 x 1024 cells
+// Without it, one PC from the older settings: `sim.root`, and `sim.host` (default: the Genshin card's host, else "winpc").
 
 import SwiftUI
 import AppKit
+import IOKit
 
 struct SimEngine {
     var done = 0
@@ -34,6 +41,10 @@ struct SimStatus {
     var mumax = SimEngine()
     var python = SimEngine()
     var pausedUntil: Date?
+    var dailyPause = false             // the launcher's log shows it pausing
+    var gpuName: String?
+    var ramUsed: Double?        // GB
+    var ramTotal: Double?
     var gpu: Int?               // load in percent, whole PC
     var cpu: Int?
     var gpuTemp: Int?           // °C: nvidia-smi
@@ -73,7 +84,7 @@ struct SimStatus {
         return e.running ? (current ?? per) + Double(left - 1) * per : Double(left) * per
     }
 
-    /// When everything should be finished (Mac clock). Counts a daily pause of the launcher (06:00-08:00) roughly.
+    /// When everything should be finished (Mac clock). Counts the launcher's daily pause (06:00-08:00) roughly, if it takes one.
     func eta(_ now: Date) -> Date? {
         guard state == .running || state == .paused else { return nil }
         let parts = [remaining(python, now), remaining(mumax, now)].compactMap { $0 }
@@ -81,7 +92,7 @@ struct SimStatus {
         let cal = Calendar.current
         var t = now
         if state == .paused, let until = pausedUntil { t = max(now, until.addingTimeInterval(fetched.timeIntervalSince(pcNow))) }
-        for _ in 0..<30 {
+        for _ in 0..<(dailyPause ? 30 : 0) {
             guard let six = cal.nextDate(after: t, matching: DateComponents(hour: 6, minute: 0), matchingPolicy: .nextTime) else { break }
             let room = six.timeIntervalSince(t)
             if rem <= room { break }
@@ -92,13 +103,26 @@ struct SimStatus {
     }
 }
 
+/// One Windows PC of the card.
+struct SimMachine: Identifiable {
+    let id: Int
+    var name: String?
+    let ssh: [String]
+    let root: String
+    var mcMinutes: Double?      // measured minutes per standard run
+    var mumaxMinutes: Double?
+    var status = SimStatus()
+    var error: String?
+}
+
 @MainActor
 final class SimStore: ObservableObject {
     static let shared = SimStore()
-    @Published var status = SimStatus()
-    @Published var error: String?
+    @Published var machines: [SimMachine] = []
+    @Published var mac = MacLoad()
     private var timer: Timer?
-    @Published var busy = false           // a fetch is running
+    @Published var pending: Set<Int> = []   // PCs being read
+    var busy: Bool { !pending.isEmpty }
     var frames: [String: CGRect] = [:]    // button frames in the widget, for click hit-testing
     private var lastTry = Date.distantPast
     private let d = UserDefaults.standard
@@ -124,10 +148,12 @@ final class SimStore: ObservableObject {
     $b=Get-ChildItem "$r\batches\*.json" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if($b){$o.total=@((Get-Content $b.FullName -Raw | ConvertFrom-Json).runs).Count}
     $pp=Get-CimInstance Win32_Process | Where-Object {$_.CommandLine -match 'run_kmap_batch'} | Sort-Object CreationDate | Select-Object -First 1
-    if($pp){$o.pstart=$pp.CreationDate.ToString('s')}
+    if($pp){$o.pstart=$pp.CreationDate.ToString('s'); if($pm){$o.pnew=@(Get-ChildItem "$($pm.FullName)\*.json" | Where-Object {$_.LastWriteTime -gt $pp.CreationDate}).Count}}
     $o.procs=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^mumax3' -or $_.CommandLine -match 'run_kmap_batch'} | ForEach-Object {($_.Name -replace '\.exe$','')+'|'+$_.CreationDate.ToString('s')})
-    $g=& nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>$null | Select-Object -First 1
-    if($g){$gp="$g".Split(','); $o.gpu=$gp[0].Trim(); if($gp.Count -gt 1){$o.gput=$gp[1].Trim()}}
+    $g=& nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,name --format=csv,noheader,nounits 2>$null | Select-Object -First 1
+    if($g){$gp="$g".Split(','); $o.gpu=$gp[0].Trim(); if($gp.Count -gt 1){$o.gput=$gp[1].Trim()}; if($gp.Count -gt 2){$o.gpun=$gp[2].Trim()}}
+    $os=Get-CimInstance Win32_OperatingSystem
+    if($os){$o.ramt=[int]($os.TotalVisibleMemorySize/1MB); $o.ramu=[int](($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)/1MB)}
     $lj=Invoke-RestMethod -UseBasicParsing 'http://127.0.0.1:8085/data.json' -TimeoutSec 3
     if($lj){$ct=@{}; $q=[Collections.Queue]::new(); $q.Enqueue($lj); while($q.Count){$n=$q.Dequeue(); foreach($c in $n.Children){$q.Enqueue($c); if($c.SensorId -match 'cpu/\d+/temperature' -and "$($c.Value)" -match '^[\d.,]+'){$ct[$c.Text]=[double]($matches[0] -replace ',','.')}}}
       foreach($k in 'CPU Package','Core (Tctl/Tdie)','Core Max'){if($ct.ContainsKey($k)){$o.cput=[int]$ct[$k]; break}}}
@@ -140,53 +166,71 @@ final class SimStore: ObservableObject {
     """#
 
     init() {
-        if let cached = d.data(forKey: "sim.last"), let at = d.object(forKey: "sim.lastAt") as? Date,
-           let s = Self.parse(cached, fetched: at) { status = s }
+        machines = Self.configured(d)
+        for i in machines.indices {
+            if let cached = d.data(forKey: "sim.last.\(i)"), let at = d.object(forKey: "sim.lastAt.\(i)") as? Date,
+               let s = Self.parse(cached, fetched: at) { machines[i].status = s }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         refresh()
     }
 
-    // Every minute: the CPU and GPU rings show live load and temperature even with no runs.
-    private func tick() {
-        let interval: TimeInterval = 60
-        if Date().timeIntervalSince(lastTry) >= interval { refresh() }
+    static func configured(_ d: UserDefaults) -> [SimMachine] {
+        func number(_ v: Any?) -> Double? {
+            let n = (v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)
+            return n.flatMap { $0 > 0 ? $0 : nil }
+        }
+        if let list = d.array(forKey: "sim.machines") as? [[String: Any]] {
+            return list.prefix(2).enumerated().compactMap { i, m in
+                guard let ssh = m["ssh"] as? String, let root = m["root"] as? String, !ssh.isEmpty, !root.isEmpty else { return nil }
+                return SimMachine(id: i, name: m["name"] as? String, ssh: ssh.split(separator: " ").map(String.init), root: root,
+                                  mcMinutes: number(m["mc"]), mumaxMinutes: number(m["mumax"]))
+            }
+        }
+        guard let root = d.string(forKey: "sim.root"), !root.isEmpty else { return [] }
+        return [SimMachine(id: 0, ssh: [d.string(forKey: "sim.host") ?? d.string(forKey: "genshin.host") ?? "winpc"], root: root)]
     }
 
-    var root: String? { d.string(forKey: "sim.root") }
+    // The Mac every 15 s, the PCs every minute (load and temperature are shown even with no runs).
+    private func tick() {
+        mac.update()
+        if Date().timeIntervalSince(lastTry) >= 60 { refresh() }
+    }
 
     func refresh() {
-        guard !busy, let root, !root.isEmpty else { return }
-        busy = true
+        mac.update()
         lastTry = Date()
-        let host = d.string(forKey: "sim.host") ?? d.string(forKey: "genshin.host") ?? "winpc"
-        let script = Self.script.replacingOccurrences(of: "__ROOT__", with: root.replacingOccurrences(of: "'", with: "''"))
-        Task.detached {
-            let result = Self.query(host: host, script: script)
-            await MainActor.run {
-                self.busy = false
-                switch result {
-                case .success(let data):
-                    if let s = Self.parse(data, fetched: Date()) {
-                        self.status = s
-                        self.error = nil
-                        self.d.set(data, forKey: "sim.last")
-                        self.d.set(Date(), forKey: "sim.lastAt")
-                    } else { self.error = "Folder not found on the PC" }
-                case .failure(let msg):
-                    if self.error != msg { Store.log("sim: \(msg)") }
-                    self.error = msg
+        for i in machines.indices where !pending.contains(i) {
+            pending.insert(i)
+            let ssh = machines[i].ssh
+            let script = Self.script.replacingOccurrences(of: "__ROOT__", with: machines[i].root.replacingOccurrences(of: "'", with: "''"))
+            Task.detached {
+                let result = Self.query(ssh: ssh, script: script)
+                await MainActor.run {
+                    self.pending.remove(i)
+                    switch result {
+                    case .success(let data):
+                        if let s = Self.parse(data, fetched: Date()) {
+                            self.machines[i].status = s
+                            self.machines[i].error = nil
+                            self.d.set(data, forKey: "sim.last.\(i)")
+                            self.d.set(Date(), forKey: "sim.lastAt.\(i)")
+                        } else { self.machines[i].error = "Folder not found" }
+                    case .failure(let msg):
+                        if self.machines[i].error != msg { Store.log("sim: PC \(i + 1): \(msg)") }
+                        self.machines[i].error = msg
+                    }
                 }
             }
         }
     }
 
-    nonisolated static func query(host: String, script: String) -> Result<Data, String> {
+    nonisolated static func query(ssh: [String], script: String) -> Result<Data, String> {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        p.arguments = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host,
-                       "powershell -NoProfile -Command \"iex ([Console]::In.ReadToEnd())\""]
+        p.arguments = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"] + ssh + ["powershell -NoProfile -Command \"iex ([Console]::In.ReadToEnd())\""]
         let stdin = Pipe(), stdout = Pipe()
         p.standardInput = stdin
         p.standardOutput = stdout
@@ -201,7 +245,7 @@ final class SimStore: ObservableObject {
         killer.cancel()
         guard let text = String(data: out, encoding: .utf8),
               let line = text.split(whereSeparator: \.isNewline).last(where: { $0.hasPrefix("SIM-JSON:") }) else {
-            return .failure(p.terminationStatus == 255 ? "PC unreachable" : "No status from the PC")
+            return .failure(p.terminationStatus == 255 ? "Unreachable" : "No status")
         }
         return .success(Data(line.dropFirst("SIM-JSON:".count).utf8))
     }
@@ -219,8 +263,11 @@ final class SimStore: ObservableObject {
         s.python.done = o["pdone"] as? Int ?? 0
         s.gpu = (o["gpu"] as? String).flatMap { Int($0) }
         s.cpu = o["cpu"] as? Int
-        s.gpuTemp = (o["gput"] as? String).flatMap { Int($0) }
+        s.gpuTemp = (o["gput"] as? String).flatMap(Double.init).map { Int($0.rounded()) }   // some drivers write "52.00"
         s.cpuTemp = o["cput"] as? Int
+        s.gpuName = o["gpun"] as? String
+        s.ramUsed = (o["ramu"] as? NSNumber)?.doubleValue
+        s.ramTotal = (o["ramt"] as? NSNumber)?.doubleValue
 
         // The launchers' logs: what is running, how long runs took, pauses, the end.
         var finished = false
@@ -240,7 +287,7 @@ final class SimStore: ObservableObject {
                         }
                     }
                 }
-                if msg.hasPrefix("pause until "), let w = word(msg, 2) { s.pausedUntil = f.date(from: w); s[keyPath: key].run = nil }
+                if msg.hasPrefix("pause until "), let w = word(msg, 2) { s.dailyPause = true; s.pausedUntil = f.date(from: w); s[keyPath: key].run = nil }
                 if msg.hasPrefix("resume") { s.pausedUntil = nil }
                 if msg.hasPrefix("stop ") { s[keyPath: key].run = nil }
                 if msg.contains("all done") { finished = true }
@@ -262,9 +309,10 @@ final class SimStore: ObservableObject {
         if !s.python.running { s.python.run = nil }
         s.mumax.total = mumaxLogTotal ?? 0
         s.python.total = o["ptotal"] as? Int ?? s.total
-        // The batch program finishes maps in groups and logs no single run: measure a run from the maps finished since it started.
-        if s.python.running, s.python.run == nil, s.python.done > 0, let t0 = (o["pstart"] as? String).flatMap(f.date(from:)) {
-            s.python.perRun = max(1, s.pcNow.timeIntervalSince(t0)) / Double(s.python.done)
+        // The batch program finishes maps in groups and logs no single run: measure a run from the maps
+        // finished since it started (not the ones an earlier start of the same job left there).
+        if s.python.running, s.python.run == nil, let new = o["pnew"] as? Int, new > 0, let t0 = (o["pstart"] as? String).flatMap(f.date(from:)) {
+            s.python.perRun = max(1, s.pcNow.timeIntervalSince(t0)) / Double(new)
         }
 
         let pythonDone = pythonFinished || (s.python.total > 0 && s.python.done >= s.python.total)
@@ -278,44 +326,6 @@ final class SimStore: ObservableObject {
 }
 
 // MARK: - View
-
-/// One ring of the card, drawn like the usage rings of the Claude card: a value in the middle, a title and a
-/// second line under it. `fraction` nil = nothing to show (grey ring, "–").
-struct SimRing: View {
-    let title: String
-    let sub: String
-    let fraction: Double?
-    let color: Color
-    var diameter: CGFloat = 48
-
-    var body: some View {
-        VStack(spacing: 3) {
-            ZStack {
-                Circle().stroke(Color.primary.opacity(0.1), lineWidth: 6)
-                if let f = fraction {
-                    Circle()
-                        .trim(from: 0, to: max(0.005, min(f, 1)))
-                        .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                Text(fraction.map { "\(Int(($0 * 100).rounded(.down)))%" } ?? "–")
-                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(fraction == nil ? Color.secondary : Color.primary)
-            }
-            .frame(width: diameter, height: diameter)
-            Text(title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-            Text(sub).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-enum SimText {
-    static func span(_ seconds: Double) -> String {
-        let m = max(0, Int(seconds / 60))
-        return m < 60 ? "\(m) min" : "\(m / 60) h \(m % 60) min"
-    }
-}
 
 /// The Mac's memory in use, as Activity Monitor counts "Memory Used": app memory + wired + compressed.
 enum MemoryUsage {
@@ -335,54 +345,106 @@ enum MemoryUsage {
     }
 }
 
-// Two cells wide: 344×164 card, inset 8pt in a 360×180 window.
+/// Load of this Mac: CPU over the time since the last reading, GPU as the graphics driver reports it.
+struct MacLoad {
+    var cpu: Int?
+    var gpu: Int?
+    private var last: (busy: Double, total: Double)?
+    static let name: String = {
+        var size = 0
+        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
+        var buf = [CChar](repeating: 0, count: max(1, size))
+        sysctlbyname("machdep.cpu.brand_string", &buf, &size, nil, 0)
+        return "Mac " + String(cString: buf).replacingOccurrences(of: "Apple ", with: "")
+    }()
+
+    mutating func update() {
+        var info = host_cpu_load_info()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        if ok == KERN_SUCCESS {
+            let t = info.cpu_ticks, busy = Double(t.0) + Double(t.1) + Double(t.3), total = busy + Double(t.2)
+            // The first reading covers the time since the Mac started: keep it only as the starting point.
+            if let l = last, total > l.total, busy >= l.busy { cpu = Int(((busy - l.busy) / (total - l.total) * 100).rounded()) }
+            if last == nil || total != last!.total { last = (busy, total) }
+        }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOAccelerator"))
+        guard service != 0 else { return }
+        defer { IOObjectRelease(service) }
+        let stats = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? [String: Any]
+        gpu = (stats?["Device Utilization %"] as? NSNumber)?.intValue
+    }
+}
+
+/// One column of a computer's row: a value, a thin bar (if it is a share of something) and a small second line.
+struct SimCell: View {
+    let value: String?
+    var fraction: Double? = nil
+    var color: Color = .blue
+    let sub: String
+    let width: CGFloat
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(value ?? "–").font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(value == nil ? Color.secondary : Color.primary).frame(height: 13)
+            if let f = fraction { SimBar(fraction: f, color: color).frame(width: width - 8) }
+            else { Color.clear.frame(height: 3) }
+            Text(sub).font(.system(size: 8.5).monospacedDigit()).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.8).frame(height: 10)
+        }
+        .frame(width: width)
+    }
+}
+
+struct SimBar: View {
+    let fraction: Double
+    let color: Color
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule().fill(color).frame(width: max(3, g.size.width * min(max(fraction, 0), 1)))
+            }
+        }.frame(height: 3)
+    }
+}
+
+// Two cells wide: 344×164 card, inset 8pt in a 360×180 window. A row for the Mac and one for each PC.
 struct SimulationWidgetView: View {
     @ObservedObject var store: SimStore
+    private let load: CGFloat = 34, speed: CGFloat = 46     // column widths
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { ctx in
-            let s = store.status, now = ctx.date
+            let now = ctx.date
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 5) {
-                    Image(systemName: "atom").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
-                    Text("Simulation").font(.system(size: 14, weight: .bold))
-                    RefreshChip(busy: store.busy).padding(.leading, 3)
-                    Spacer()
-                    if store.busy {
-                    } else if let err = store.error {
-                        Text(err).font(.system(size: 9, weight: .semibold)).foregroundStyle(.orange).lineLimit(1)
-                    } else if store.root != nil {
-                        Circle().fill(color(s.state)).frame(width: 7, height: 7)
-                        Text(label(s, now)).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "atom").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
+                        Text("Simulation").font(.system(size: 13, weight: .bold)).fixedSize()
+                        RefreshChip(showsLabel: false, busy: store.busy)
                     }
+                    Spacer(minLength: 0)
+                    head("CPU", load); head("GPU", load); head("RAM", load); head("MC/h", speed); head("mumax/h", speed)
                 }
-                if store.root == nil {
-                    Spacer()
-                    Text("Set the project folder on the PC:\ndefaults write … sim.root 'D:/my project'")
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
-                    Spacer()
-                } else {
-                    Spacer(minLength: 4)
-                    HStack(alignment: .top, spacing: 2) {
-                        SimRing(title: "Python", sub: runs(s.python, s), fraction: s.python.total > 0 ? s.fraction(s.python, now) : nil,
-                                color: s.python.running ? .green : .gray)
-                        SimRing(title: "Mumax", sub: s.mumax.total > 0 || s.mumax.running ? runs(s.mumax, s) : "no job",
-                                fraction: s.mumax.total > 0 ? s.fraction(s.mumax, now) : nil, color: s.mumax.running ? .green : .gray)
-                        SimRing(title: "CPU", sub: load(s.cpuTemp), fraction: s.cpu.map { Double($0) / 100 },
-                                color: .blue)
-                        SimRing(title: "GPU", sub: load(s.gpuTemp), fraction: s.gpu.map { Double($0) / 100 },
-                                color: .blue)
-                        // This Mac's own memory; the other rings are about the PC.
-                        let ram = MemoryUsage.read()
-                        SimRing(title: "Mac RAM",
-                                sub: ram.map { String(format: "%.1f / %.0f GB", $0.used / 1_073_741_824, $0.total / 1_073_741_824) } ?? " ",
-                                fraction: ram.map { $0.used / $0.total }, color: barColor((ram.map { $0.used / $0.total } ?? 0) * 100))
-                    }
-                    Spacer(minLength: 4)
-                    Text(footer(s, now)).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                .frame(height: 20)
+                Spacer(minLength: 2)
+                macRow
+                ForEach(store.machines) { m in
+                    Spacer(minLength: 2)
+                    row(m, now)
                 }
+                Spacer(minLength: 2)
+                Text(store.machines.isEmpty ? "Add your PCs with the sim.machines setting (see the README)"
+                     : "Runs per hour · MC: 300² sites, 10k steps · mumax: 1024² relax").font(.system(size: 8.5)).foregroundStyle(.secondary).lineLimit(1)
             }
-            .padding(.horizontal, 16).padding(.vertical, 13)
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 9)
             .frame(width: 344, height: 164, alignment: .topLeading)
             .background(CardBackground())
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -399,6 +461,98 @@ struct SimulationWidgetView: View {
         }
     }
 
+    private func head(_ title: String, _ width: CGFloat) -> some View {
+        Text(title).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).frame(width: width)
+    }
+
+    private var macRow: some View {
+        let ram = MemoryUsage.read(), gb = 1_073_741_824.0
+        return HStack(spacing: 0) {
+            name(MacLoad.name, dot: .gray, job: "this Mac", fraction: nil, color: .gray)
+            percent(store.mac.cpu, " ")
+            percent(store.mac.gpu, " ")
+            memory(ram.map { $0.used / gb }, ram.map { $0.total / gb })
+            Text("needs an NVIDIA GPU").font(.system(size: 8.5)).foregroundStyle(.secondary).frame(width: speed * 2)
+        }
+    }
+
+    private func row(_ m: SimMachine, _ now: Date) -> some View {
+        let s = m.status
+        // Old numbers are dimmed: the PC did not answer, or has not for a while.
+        let stale = m.error != nil || now.timeIntervalSince(s.fetched) > 600
+        let e = engine(s)
+        return HStack(spacing: 0) {
+            name(m.name ?? shortGPU(s.gpuName) ?? "PC \(m.id + 1)", dot: m.error != nil ? .orange : color(s.state),
+                 job: m.error ?? job(s, now), fraction: e.map { s.fraction($0, now) }, color: e?.running == true ? .green : .gray)
+            Group {
+                percent(s.cpu, s.cpuTemp.map { "\($0) °C" } ?? " ")
+                percent(s.gpu, s.gpuTemp.map { "\($0) °C" } ?? " ")
+                memory(s.ramUsed, s.ramTotal)
+            }.opacity(stale ? 0.4 : 1)
+            rate(m.mcMinutes)
+            rate(m.mumaxMinutes)
+        }
+    }
+
+    private func name(_ title: String, dot: Color, job: String, fraction: Double?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Circle().fill(dot).frame(width: 6, height: 6)
+                Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            }.frame(height: 13)
+            if let f = fraction { SimBar(fraction: f, color: color) } else { Color.clear.frame(height: 3) }
+            Text(job).font(.system(size: 8.5).monospacedDigit()).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.8).frame(height: 10)
+        }
+        .padding(.trailing, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func percent(_ v: Int?, _ sub: String) -> some View {
+        SimCell(value: v.map { "\($0)%" }, fraction: v.map { Double($0) / 100 }, sub: sub, width: load)
+    }
+
+    private func memory(_ used: Double?, _ total: Double?) -> some View {
+        let f = used.flatMap { u in total.flatMap { $0 > 0 ? u / $0 : nil } }
+        return SimCell(value: f.map { "\(Int(($0 * 100).rounded()))%" }, fraction: f, color: barColor((f ?? 0) * 100),
+                       sub: total.map { String(format: "%.0f GB", $0) } ?? " ", width: load)
+    }
+
+    /// Speed: standard runs per hour, with the minutes one takes under it.
+    private func rate(_ minutes: Double?) -> some View {
+        SimCell(value: minutes.map { String(format: "%.1f", 60 / $0) }, sub: minutes.map { String(format: "%.1f min", $0) } ?? "no data",
+                width: speed)
+    }
+
+    /// "NVIDIA GeForce RTX 4060 Laptop GPU" → "RTX 4060"
+    private func shortGPU(_ n: String?) -> String? {
+        guard var n else { return nil }
+        for w in ["NVIDIA ", "GeForce ", " Laptop GPU"] { n = n.replacingOccurrences(of: w, with: "") }
+        return n
+    }
+
+    /// The job to show: the one running, else the Python job (if there is one), else mumax.
+    private func engine(_ s: SimStatus) -> SimEngine? {
+        if s.python.running, s.python.total > 0 { return s.python }
+        if s.mumax.running, s.mumax.total > 0 { return s.mumax }
+        if s.python.total > 0 { return s.python }
+        return s.mumax.total > 0 ? s.mumax : nil
+    }
+
+    private func job(_ s: SimStatus, _ now: Date) -> String {
+        guard let e = engine(s) else {
+            return s.python.running ? "MC running" : s.mumax.running ? "mumax running" : s.state == .unknown ? "Loading…" : "idle"
+        }
+        let mumax = s.mumax.running && !s.python.running || s.python.total == 0
+        let count = (mumax ? "mumax " : "MC ") + "\(e.done)/\(e.total)"
+        switch s.state {
+        case .running: return s.eta(now).map { count + " · " + dayTime($0, now) } ?? count
+        case .paused: return count + " · paused"
+        case .stopped: return count + " · stopped"
+        default: return count + " · done"
+        }
+    }
+
     func color(_ state: SimStatus.State) -> Color {
         switch state {
         case .running: return .green
@@ -409,41 +563,11 @@ struct SimulationWidgetView: View {
         }
     }
 
-    func label(_ s: SimStatus, _ now: Date) -> String {
-        switch s.state {
-        case .running: return "Running"
-        case .paused:
-            if let u = s.pausedUntil { return "Paused until " + u.formatted(date: .omitted, time: .shortened) }
-            return "Paused"
-        case .done: return "All done"
-        case .stopped: return "Stopped"
-        case .unknown: return "…"
-        }
-    }
-
-    /// Second line under the CPU / GPU ring: the ring is the load; the temperature follows when the PC reports it.
-    func load(_ temp: Int?) -> String { temp.map { "load · \($0) °C" } ?? "load" }
-
-    /// Second line under an engine's ring: runs finished of the job's total.
-    func runs(_ e: SimEngine, _ s: SimStatus) -> String {
-        if e.total > 0, e.done >= e.total { return "finished" }
-        return e.total > 0 ? "\(e.done) / \(e.total) runs" : "\(e.done) runs"
-    }
-
-    func footer(_ s: SimStatus, _ now: Date) -> String {
-        var parts: [String] = []
-        if let eta = s.eta(now) { parts.append("Done ~ " + dayTime(eta, now)) }
-        else if s.state == .running { parts.append("Estimating the finish time…") }
-        let age = now.timeIntervalSince(s.fetched)
-        if s.fetched != .distantPast, age > 600 { parts.append("updated " + SimText.span(age) + " ago") }
-        if parts.isEmpty { parts.append(s.batch) }
-        return parts.joined(separator: " · ")
-    }
-
+    /// When the job ends: the time today, else the weekday too ("Mon 20:30").
     func dayTime(_ d: Date, _ now: Date) -> String {
-        let cal = Calendar.current, time = d.formatted(date: .omitted, time: .shortened)
-        if cal.isDate(d, inSameDayAs: now) { return "today " + time }
-        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(d, inSameDayAs: tomorrow) { return "tomorrow " + time }
-        return d.formatted(.dateTime.weekday(.abbreviated)) + " " + time
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "EEE HH:mm"
+        return f.string(from: d)
     }
 }

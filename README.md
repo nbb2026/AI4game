@@ -8,14 +8,14 @@ Desktop widgets for macOS that sit right alongside the system widgets (Clock, We
 | **Recent Files** | Your 20 most recently opened PowerPoint files, Word files and PDFs, a column each, with folder and time, 7 in view and the rest a scroll away; double-click (or Return twice) to open one, Return to rename it in place |
 | **Genshin** | Status of the daily BetterGI run on a Windows PC (read over ssh), resin left, next run, and the Primogem count |
 | **Folder Tree** | Any folder as a left-to-right tree: its contents on the left, and each folder you click branches out into its subfolders and files on the right |
-| **Simulation** | Progress of simulation jobs on a Windows PC, read over ssh: runs finished of the Python Monte-Carlo batch and of the mumax3 job, CPU and GPU load and temperature, and when the jobs should finish; plus the memory (RAM) in use on the Mac itself |
+| **Simulation** | The Mac and up to two Windows PCs (read over ssh), a row each: CPU, GPU and memory load with temperatures, progress and finish time of the simulation job (Python Monte-Carlo batch or mumax3), and how many standard Monte-Carlo and mumax3 runs the PC finishes per hour |
 | **Stocks** | Price lines of six U.S. stocks (ANT, NVDA, WDC, MU, STX and AAPL by default) over 1 week to 5 years, green when up over the period and red when down, with the latest price and the change; click a stock to open its Yahoo Finance page |
 | **Footprints** | The places you have been, shaded in blue on a world map, with the number of countries, provinces / states and cities; click it for a full map you can pan and zoom, your cities grouped by country and province, and a search box to add more |
 
 - Cards live on the desktop-widget layer: above the wallpaper, below app windows, on every Space.
 - Drag a card anywhere: an outline shows where it will snap to (the macOS widget grid, or lined up with the edge of another card, a system widget or the screen, never overlapping), and it slides into place when you let go; positions are remembered.
 - Like the system widgets, cards are full colour while the desktop is in front and turn into see-through, monochrome glass while another app is.
-- Quota rings show what is left and turn orange at 30% left and red at 10% left. The Mac RAM ring on the Simulation card shows what is used (orange at 70%, red at 90%).
+- Quota rings show what is left and turn orange at 30% left and red at 10% left. The memory bars on the Simulation card show what is used (orange at 70%, red at 90%).
 - A menu bar item (`✳︎ 88%`, the 5-hour quota left) gives a detailed Claude panel and show/hide switches for each widget.
 
 > Unofficial community tool. Not affiliated with or endorsed by Anthropic, OpenAI, Apple or Microsoft.
@@ -39,7 +39,13 @@ To start it at login: **System Settings → General → Login Items → +** and 
 - **Claude**: if the Claude Code CLI gets signed out, the card shows a **Sign in** button. It runs `claude auth login`, which opens the sign-in page in your browser; approve there and the card reloads.
 - **Recent Files**: scroll a column to see older files. Click to select, double-click to open. Return, or a click on the file that is already selected, renames it in place (the extension is kept; Esc cancels); Return twice in a row opens it. After a click, ↑/↓ move the selection, ←/→ switch between the PowerPoint, Word and PDF columns, Esc clears. ⌥⌘C copies the selected file's path. Right-click a row for Open / Show in Finder / Copy path.
 - **Folder Tree**: right-click → **Choose folder…** to pick the folder. Click a folder to branch it out (click again to fold it), double-click anything to open it. Long columns scroll. Click an item and press Return to rename it in place, as in Finder (Esc cancels). ⌥⌘C copies the selected item's path. The arrow keys move the selection: ↑/↓ within a column, → into a folder, ← back out. Deeper than two levels, the tree slides right and a back button appears in the corner.
-- **Simulation**: tell it the project folder on the PC with `defaults write io.github.nbb2026.macbookdesktopwidget sim.root 'D:/my project'` (forward slashes; it uses the same ssh host as the Genshin card; `sim.host` overrides it). The folder layout it reads is described at the top of `Sources/Simulation.swift`. The GPU temperature comes from `nvidia-smi`. For the CPU temperature, run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) on the PC with its web server on (port 8085); the card reads it on the PC itself, so block that port in the Windows firewall to keep it off the network.
+- **Simulation**: list your PCs (up to two) in Terminal, then reopen the app:
+
+  ```bash
+  defaults write io.github.nbb2026.macbookdesktopwidget sim.machines -array '{ssh = "mypc"; root = "D:/my project"; mc = "5"; mumax = "15";}' '{ssh = "user@192.0.2.10"; root = "D:/my project";}'
+  ```
+
+  `ssh` is a host alias (or options and `user@host`), `root` the project folder with forward slashes, and `name` an optional label (default: the PC's GPU). `mc` and `mumax` are the speeds you measured, in minutes per standard run: a Monte-Carlo map of 300 × 300 sites and 10 000 steps, and a mumax3 `relax()` of 1024 × 1024 cells; leave out what you have not measured. The older `sim.root` and `sim.host` settings still work for one PC. Both programs need an NVIDIA GPU, so the Mac's row shows its load only. The folder layout it reads is described at the top of `Sources/Simulation.swift`. The GPU temperature comes from `nvidia-smi`. For the CPU temperature, run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) on the PC with its web server on (port 8085); the card reads it on the PC itself, so block that port in the Windows firewall to keep it off the network.
 - **Claude & Codex**: the round ↻ button above the session list updates both quotas now.
 - **Genshin and Simulation**: the round ↻ button beside the title fetches the status from the PC now. The Folder Tree card has one in its top-left corner that re-reads the folders.
 - **Codex quota** (lower row of the Claude & Codex card): needs the ChatGPT desktop app or the `codex` command-line tool, signed in with your ChatGPT plan. Every 5 minutes the app starts `codex app-server`, asks it for the rate limits and stops it; Codex uses its own login, which this app never reads.
