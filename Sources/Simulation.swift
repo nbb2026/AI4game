@@ -440,11 +440,13 @@ struct SimulationWidgetView: View {
                     Spacer(minLength: 2)
                     row(m, now)
                 }
-                Spacer(minLength: 2)
-                Text(store.machines.isEmpty ? "Add your PCs with the sim.machines setting (see the README)"
-                     : "Runs per hour · MC: 300² sites, 10k steps · mumax: 1024² relax").font(.system(size: 8.5)).foregroundStyle(.secondary).lineLimit(1)
+                if store.machines.isEmpty {
+                    Spacer(minLength: 2)
+                    Text("Add your PCs with the sim.machines setting (see the README)")
+                        .font(.system(size: 8.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 9)
+            .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, 12)
             .frame(width: 344, height: 164, alignment: .topLeading)
             .background(CardBackground())
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
