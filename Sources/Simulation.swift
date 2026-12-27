@@ -13,7 +13,8 @@
 //   name  = shown on the card (optional; default: its GPU)
 //   mc, mumax = measured minutes per standard run (optional): one Monte-Carlo map of 300 x 300 sites and 10 000 steps
 //           (with several workers: elapsed time / runs), and one mumax relax() of 1024 x 1024 cells
-// Without it, one PC from the older settings: `sim.root`, and `sim.host` (default: the Genshin card's host, else "winpc").
+// and `sim.mac`, a dictionary with the same `mc` and `mumax` for this Mac (mumax3 itself needs an NVIDIA GPU).
+// Without `sim.machines`, one PC from the older settings: `sim.root`, and `sim.host` (default: the Genshin card's host, else "winpc").
 
 import SwiftUI
 import AppKit
@@ -120,6 +121,7 @@ final class SimStore: ObservableObject {
     static let shared = SimStore()
     @Published var machines: [SimMachine] = []
     @Published var mac = MacLoad()
+    let macMinutes = SimStore.macSpeeds(.standard)      // measured minutes per standard run on this Mac
     private var timer: Timer?
     @Published var pending: Set<Int> = []   // PCs being read
     var busy: Bool { !pending.isEmpty }
@@ -177,11 +179,17 @@ final class SimStore: ObservableObject {
         refresh()
     }
 
+    private static func number(_ v: Any?) -> Double? {
+        let n = (v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)
+        return n.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    static func macSpeeds(_ d: UserDefaults) -> (mc: Double?, mumax: Double?) {
+        let m = d.dictionary(forKey: "sim.mac") ?? [:]
+        return (number(m["mc"]), number(m["mumax"]))
+    }
+
     static func configured(_ d: UserDefaults) -> [SimMachine] {
-        func number(_ v: Any?) -> Double? {
-            let n = (v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)
-            return n.flatMap { $0 > 0 ? $0 : nil }
-        }
         if let list = d.array(forKey: "sim.machines") as? [[String: Any]] {
             return list.prefix(2).enumerated().compactMap { i, m in
                 guard let ssh = m["ssh"] as? String, let root = m["root"] as? String, !ssh.isEmpty, !root.isEmpty else { return nil }
@@ -474,7 +482,8 @@ struct SimulationWidgetView: View {
             percent(store.mac.cpu, " ")
             percent(store.mac.gpu, " ")
             memory(ram.map { $0.used / gb }, ram.map { $0.total / gb })
-            Text("needs an NVIDIA GPU").font(.system(size: 8.5)).foregroundStyle(.secondary).frame(width: speed * 2)
+            rate(store.macMinutes.mc)
+            rate(store.macMinutes.mumax)
         }
     }
 
@@ -520,9 +529,10 @@ struct SimulationWidgetView: View {
                        sub: total.map { String(format: "%.0f GB", $0) } ?? " ", width: load)
     }
 
-    /// Speed: standard runs per hour, with the minutes one takes under it.
+    /// Speed: standard runs per hour, with the time one takes under it.
     private func rate(_ minutes: Double?) -> some View {
-        SimCell(value: minutes.map { String(format: "%.1f", 60 / $0) }, sub: minutes.map { String(format: "%.1f min", $0) } ?? "no data",
+        SimCell(value: minutes.map { String(format: $0 < 0.6 ? "%.0f" : "%.1f", 60 / $0) },
+                sub: minutes.map { $0 < 1 ? String(format: "%.1f s", $0 * 60) : String(format: "%.1f min", $0) } ?? "no data",
                 width: speed)
     }
 
