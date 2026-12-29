@@ -1,4 +1,4 @@
-// Stocks widget: price lines of a few U.S. stocks over a chosen period (1 week to 5 years, picked from the menu in
+// Stocks widget: price lines of a few U.S. stocks over a chosen period (1 day to 5 years, picked from the menu in
 // the card's top-right corner; 12 months at first), with the latest price and the change over the period. Data: Yahoo Finance's public chart feed (no key), every 15
 // minutes; only the ticker symbols are sent. A stock listed during the period is drawn from its first day.
 // Settings (UserDefaults): `stocks.symbols` = the tickers, e.g.
@@ -9,9 +9,10 @@ import SwiftUI
 import AppKit
 
 enum StockPeriod: String, CaseIterable {
-    case week = "5d", month = "1mo", months3 = "3mo", months6 = "6mo", year = "1y", years5 = "5y"   // Yahoo's `range`
+    case day = "1d", week = "5d", month = "1mo", months3 = "3mo", months6 = "6mo", year = "1y", years5 = "5y"   // Yahoo's `range`
     var title: String {
         switch self {
+        case .day: return "1 day"
         case .week: return "1 week"
         case .month: return "1 month"
         case .months3: return "3 months"
@@ -21,7 +22,11 @@ enum StockPeriod: String, CaseIterable {
         }
     }
     var interval: String {
-        self == .week ? "30m" : "1d"     // daily for 5 years too, so "since IPO" is the same in every period
+        switch self {
+        case .day: return "5m"
+        case .week: return "30m"
+        default: return "1d"     // daily for 5 years too, so "since IPO" is the same in every period
+        }
     }
 }
 
@@ -162,6 +167,8 @@ final class StockStore: ObservableObject {
         }
         // The latest price during the trading day; the feed's last close can lag behind it.
         if let p = meta["regularMarketPrice"] as? Double, p > 0, !closes.isEmpty { closes[closes.count - 1] = p }
+        // One day is measured from the close of the trading day before, as stock sites do.
+        if period == .day, let p = meta["chartPreviousClose"] as? Double, p > 0, !closes.isEmpty { closes.insert(p, at: 0) }
         guard closes.count >= 2, let first else { return nil }
         let name = shortName((meta["longName"] as? String) ?? (meta["shortName"] as? String) ?? symbol)
         return StockSeries(symbol: symbol, name: name, closes: closes, firstDay: first,
@@ -330,7 +337,7 @@ struct StocksWidgetView: View {
 
     func percent(_ v: Double?) -> String {
         guard let v else { return "–" }
-        return (v >= 0 ? "+" : "−") + abs(v * 100).formatted(.number.precision(.fractionLength(1))) + "%"
+        return (v >= 0 ? "+" : "−") + abs(v * 100).formatted(.number.precision(.fractionLength(store.period == .day ? 2 : 1))) + "%"
     }
 
     var footer: String {
