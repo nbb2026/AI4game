@@ -22,11 +22,9 @@ Desktop widgets for macOS that sit right alongside the system widgets (Clock, We
 
 ## Download
 
-1. Download **MacBookDesktopWidget.zip** from the [latest release](https://github.com/nbb2026/MacBook-Desktop-Widget/releases/latest) and unzip it.
-2. Move **MacBook Desktop Widget.app** to your Applications folder.
-3. Open it. The app is not notarized by Apple, so the first time macOS blocks it:
-   - open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**, or
-   - run once in Terminal: `xattr -dr com.apple.quarantine "/Applications/MacBook Desktop Widget.app"`
+1. Download [**MacBook-Desktop-Widget.dmg**](https://github.com/nbb2026/AI4game/releases/latest/download/MacBook-Desktop-Widget.dmg) and open it.
+2. Drag **MacBook Desktop Widget** onto the Applications folder.
+3. Open it from Applications. The app is not notarized by Apple, so macOS blocks it the first time: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You do this once per version.
 4. Allow access to your **Desktop, Documents and Downloads** folders when asked; the Recent Files widget needs it to see your files.
 
 Universal app (Apple Silicon and Intel), macOS 14 Sonoma or later.
@@ -52,6 +50,7 @@ To start it at login: **System Settings → General → Login Items → +** and 
 - **Stocks**: click the period in the top-right corner to switch between 1 day, 1 week, 1, 3, 6 or 12 months and 5 years. "1 day" is the latest trading day, measured from the close before it. Change the list (up to six tickers) with `defaults write io.github.nbb2026.macbookdesktopwidget stocks.symbols -array AAPL MSFT NVDA`, then right-click the card → Refresh now. Prices come from Yahoo Finance's public chart feed every 15 minutes (only the ticker symbols are sent), can be delayed, and are not investment advice. A stock listed during the period is drawn from its first trading day.
 - **Footprints**: click the card to open the map. Type a city in **Add a city…** and press Return, then click the result to light it up; right-click a city in the list to remove it. The list stays on your Mac, in `~/Library/Application Support/MacBook Desktop Widget/footprints.json`. Border lines (countries, and China's provinces and cities) need a boundary file: download the free data listed at the top of `tools/footprints_boundaries.py` and run it once. Without it the map shows Apple's own borders only. The map's lines step aside when you zoom in far enough for Apple Maps to draw its own. **Dots / Areas** above the search box switches the map between dots and filling in the whole city of every place you have been (China's cities; elsewhere the district, county or city-state, from optional geoBoundaries files); the city you tap in the list is drawn darker.
 - **Right-click a card**: refresh, move back to its default spot, hide the widget, quit.
+- The Genshin card starts hidden, as it needs a PC that runs BetterGI.
 - **Show a hidden widget**: menu bar item → widgets button, or simply open the app again.
 - Like system widgets, the cards are behind app windows; click the wallpaper to show the desktop.
 
@@ -104,7 +103,7 @@ Only the Xcode Command Line Tools are needed (`xcode-select --install`):
 git clone https://github.com/nbb2026/AI4game.git
 cd AI4game/2-App/MacBook-Desktop-Widget
 ./build.sh          # builds and installs to ~/Applications
-./build.sh --zip    # builds build/MacBookDesktopWidget.zip for a release
+../package.sh       # makes the disk images of both apps for a release
 ```
 
 | File | Contents |

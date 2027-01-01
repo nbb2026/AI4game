@@ -449,7 +449,10 @@ final class WidgetManager: ObservableObject {
     }
 
     func isVisible(_ kind: WidgetKind) -> Bool {
-        UserDefaults.standard.object(forKey: "show.\(kind.rawValue)") as? Bool ?? true
+        let d = UserDefaults.standard
+        if let on = d.object(forKey: "show.\(kind.rawValue)") as? Bool { return on }
+        // Of no use without a PC that runs BetterGI, so a new user does not start with an empty card.
+        return kind != .genshin || d.object(forKey: "genshin.last") != nil || d.string(forKey: "genshin.host") != nil
     }
 
     func setVisible(_ kind: WidgetKind, _ on: Bool) {

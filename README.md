@@ -22,8 +22,9 @@ running, and the BetterGI daily task waits while w3bot is in a game.
 | [`2-App/MacBook-Desktop-Widget/`](2-App/MacBook-Desktop-Widget/README.md) | Desktop cards for macOS: Claude and Codex quotas, recent files, a folder tree, simulation progress, stocks and more |
 | [`2-App/Ink-Mirror/`](2-App/Ink-Mirror/README.md) | Shows on the Mac what you write on a tablet, as you write it, also on top of PowerPoint slides |
 
-Each app builds with its own `build.sh` and needs only the Xcode Command Line Tools. Ready-made versions of the widget are in the
-[releases of its earlier repo](https://github.com/nbb2026/MacBook-Desktop-Widget/releases).
+**Download:** [MacBook-Desktop-Widget.dmg](https://github.com/nbb2026/AI4game/releases/latest/download/MacBook-Desktop-Widget.dmg) · [Ink-Mirror.dmg](https://github.com/nbb2026/AI4game/releases/latest/download/Ink-Mirror.dmg) ([all releases](https://github.com/nbb2026/AI4game/releases)).
+macOS 14 or later, Apple Silicon and Intel. Open the disk image and drag the app onto Applications; each app's README explains
+the first launch. To build one yourself, run its `build.sh` (needs only the Xcode Command Line Tools).
 
 ## Credits
 

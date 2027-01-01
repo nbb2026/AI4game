@@ -5,9 +5,10 @@
 # Needs only the Xcode Command Line Tools (xcode-select --install).
 set -e
 cd "$(dirname "$0")"
-VERSION=${VERSION:-2.8.0}
+VERSION=${VERSION:-2.9.0}
 APP="build/MacBook Desktop Widget.app"
-rm -rf build && mkdir -p "$APP/Contents/MacOS"
+rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp AppIcon.icns "$APP/Contents/Resources/"
 
 for arch in arm64 x86_64; do
   swiftc -O -parse-as-library -target $arch-apple-macos14.0 -o build/bin-$arch Sources/*.swift
@@ -23,6 +24,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key><string>MacBook Desktop Widget</string>
   <key>CFBundleIdentifier</key><string>io.github.nbb2026.macbookdesktopwidget</string>
   <key>CFBundleExecutable</key><string>MacBookDesktopWidget</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>

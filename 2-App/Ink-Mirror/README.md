@@ -4,9 +4,19 @@ Write on a tablet and see it on the Mac as you write: the same strokes, colours 
 
 The Mac app serves a writing page on the local network. The tablet opens it in its browser, so nothing is installed there. Every few points of a stroke are sent over Wi-Fi as you draw them (position and pen pressure, not a picture), so the Mac draws real strokes that stay sharp at any size.
 
+## Download
+
+1. Download [**Ink-Mirror.dmg**](https://github.com/nbb2026/AI4game/releases/latest/download/Ink-Mirror.dmg) and open it.
+2. Drag **Ink Mirror** onto the Applications folder.
+3. Open it from Applications. The app is not notarized by Apple, so macOS blocks it the first time: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You do this once per version.
+
+Universal app (Apple Silicon and Intel), macOS 14 Sonoma or later. Nothing else has to be installed. Writing on slides needs Microsoft PowerPoint for Mac.
+
+To build it yourself, run `./build.sh` (needs only the Xcode Command Line Tools); it installs to `~/Applications`.
+
 ## Use
 
-1. Run `./build.sh` (needs the Xcode Command Line Tools) and open `~/Applications/Ink Mirror.app`. If macOS asks whether it may accept incoming connections, click Allow.
+1. Open Ink Mirror. If macOS asks whether it may accept incoming connections, click Allow.
 2. With the tablet on the same Wi-Fi, scan the code in the window with its camera, or type the address in its browser.
 3. Write. The ⛶ button hides the browser's bars.
 

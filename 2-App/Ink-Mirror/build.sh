@@ -13,7 +13,7 @@ done
 wait
 lipo -create build/bin-arm64 build/bin-x86_64 -output "$APP/Contents/MacOS/InkMirror"
 rm build/bin-arm64 build/bin-x86_64
-cp web/index.html "$APP/Contents/Resources/"
+cp web/index.html AppIcon.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +22,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key><string>Ink Mirror</string>
   <key>CFBundleIdentifier</key><string>io.github.nbb2026.inkmirror</string>
   <key>CFBundleExecutable</key><string>InkMirror</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
