@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ink Mirror</title>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #d9dbdf; font: 15px system-ui, sans-serif; color: #222 }
+  body { display: flex; flex-direction: column }
+  #bar { display: flex; align-items: center; gap: 2px; padding: 4px 8px; background: #f7f7f8; border-bottom: 1px solid #c9cbd0; overflow-x: auto; flex: none }
+  #bar button { min-width: 38px; height: 44px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; display: grid; place-items: center; flex: none; padding: 0 6px }
+  #bar button.on { background: #dbe7ff }
+  #bar button:disabled { opacity: .3 }
+  #bar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+  #bar i { width: 1px; height: 26px; background: #cfd1d6; margin: 0 4px; flex: none }
+  .dot { border-radius: 50%; display: block; border: 1px solid #0002 }
+  button.on > .ring { box-shadow: 0 0 0 2px #f7f7f8, 0 0 0 4px #3b76f6 }
+  #bar button.color.on { background: none }
+  .white, body.slides #add { display: none !important } body.slides .white { display: grid !important }
+  #custom { position: relative; overflow: hidden }
+  #custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100% }
+  #status { margin-left: auto; white-space: nowrap; font-size: 13px; color: #666; padding: 0 6px; flex: none }
+  #status b { color: #999 } #status.ok b { color: #2aa84a } #status.bad b { color: #e0662a }
+  #area { flex: 1; position: relative; min-height: 0; touch-action: none }
+  canvas { position: absolute; touch-action: none }
+  #base { background: #fff; box-shadow: 0 1px 6px #0003 }
+  #msg { position: absolute; inset: 0; display: none; place-items: center; text-align: center; background: #f2f3f5; padding: 30px; line-height: 1.5; font-size: 18px }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="pen" title="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z"/></svg></button>
+  <button id="marker" title="Highlighter"><svg viewBox="0 0 24 24"><path d="M9 14l-3 3v3h4l2-2M9 14l7-10 5 4-8 9zM3 22h18"/></svg></button>
+  <button id="eraser" title="Eraser: removes whole strokes"><svg viewBox="0 0 24 24"><path d="M8 20l-5-5L14 4l7 7-9 9zM8.500 9.500l7 7M8 20h13"/></svg></button>
+  <i></i><span id="colors" style="display:contents"></span>
+  <button id="custom" class="color" title="Other colour"><span class="dot ring" style="width:26px;height:26px;background:conic-gradient(red,#fc0,#0c4,#0cf,#33f,#f0c,red)"></span><input type="color" value="#8e44ad"></button>
+  <i></i><span id="sizes" style="display:contents"></span>
+  <i></i>
+  <button id="undo" title="Undo"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></svg></button>
+  <button id="redo" title="Redo"><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h5"/></svg></button>
+  <button id="clear" title="Clear the page"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
+  <i></i>
+  <button id="prev" title="Previous page"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <span id="num" style="min-width:44px;text-align:center"></span>
+  <button id="next" title="Next page"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  <button id="add" title="New page"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM12.500 10v7M9 13.500h7"/></svg></button>
+  <i></i>
+  <button id="slides" title="Write on the presentation open in PowerPoint"><svg viewBox="0 0 24 24"><path d="M3 4h18M4 4v11h16V4M12 15v3M8 21l4-3 4 3M8 11.500l3-3 2 2 3-3"/></svg></button>
+  <button id="finger" title="Draw with a finger too"><svg viewBox="0 0 24 24"><path d="M9 12V5a1.700 1.700 0 0 1 3.400 0v6l5 1.200a2 2 0 0 1 1.600 2.300L18 21h-7l-5-6a1.600 1.600 0 0 1 2.400-2z"/></svg></button>
+  <button id="full" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <span id="status"><b>●</b> <span></span></span>
+</div>
+<div id="area"><canvas id="base"></canvas><canvas id="live"></canvas><div id="msg"></div></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
+                set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } };
+const COLORS = ['#1a1a1a', '#1f5fd6', '#d92b2b', '#1e9147', '#f08a00', '#ffd400', '#ffffff'];       // white is offered on slides only
+const SIZES = { pen: [1.6, 2.6, 4.5], marker: [14, 22, 34], eraser: [8, 16, 32] };   // page units (the page is 1000 wide)
+
+// ---------- state ----------
+let doc = { pages: [], cur: null }, page = null;
+const set = Object.assign({ tool: 'pen', color: { pen: COLORS[0], marker: COLORS[5] }, size: { pen: 1, marker: 1, eraser: 1 }, finger: null }, store.get('set', {}));
+let penSeen = store.get('pen', false);
+let undo = [], redo = [];
+const base = $('base'), live = $('live'), area = $('area');
+const bc = base.getContext('2d'), lc = live.getContext('2d', { desynchronized: true });   // `live` can skip the browser's compositor
+let K = 1;      // canvas pixels per page unit
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const byId = id => doc.pages.find(p => p.id === id);
+
+// ---------- drawing: same method as Sources/Render.swift, keep the two alike ----------
+const X = (s, i) => s.pts[i * 3], Y = (s, i) => s.pts[i * 3 + 1], W = (s, i) => s.pts[i * 3 + 2];
+const MX = (s, i) => (X(s, i) + X(s, i + 1)) / 2, MY = (s, i) => (Y(s, i) + Y(s, i + 1)) / 2;
+function unit(c) { c.setTransform(K, 0, 0, K, 0, 0); c.lineCap = c.lineJoin = 'round' }
+function segment(c, s, i) {             // the piece of a pen stroke around point i
+  const n = s.pts.length / 3;
+  c.beginPath();
+  if (n === 1) { c.fillStyle = s.color; c.arc(X(s, 0), Y(s, 0), W(s, 0) / 2, 0, 7); c.fill(); return }
+  c.strokeStyle = s.color; c.lineWidth = W(s, i);
+  if (i === 0) { c.moveTo(X(s, 0), Y(s, 0)); c.lineTo(MX(s, 0), MY(s, 0)) }
+  else if (i === n - 1) { c.moveTo(MX(s, i - 1), MY(s, i - 1)); c.lineTo(X(s, i), Y(s, i)) }
+  else { c.moveTo(MX(s, i - 1), MY(s, i - 1)); c.quadraticCurveTo(X(s, i), Y(s, i), MX(s, i), MY(s, i)) }
+  c.stroke();
+}
+function marker(c, s) {
+  const n = s.pts.length / 3;
+  c.save();
+  if (!(page && page.bg)) c.globalCompositeOperation = 'multiply';      // on slides it lies over the picture
+  c.globalAlpha = .4; c.strokeStyle = s.color; c.lineWidth = W(s, 0);
+  c.beginPath(); c.moveTo(X(s, 0), Y(s, 0));
+  if (n === 1) c.lineTo(X(s, 0) + .01, Y(s, 0));
+  for (let i = 1; i < n - 1; i++) c.quadraticCurveTo(X(s, i), Y(s, i), MX(s, i), MY(s, i));
+  if (n > 1) c.lineTo(X(s, n - 1), Y(s, n - 1));
+  c.stroke(); c.restore();
+}
+function whole(c, s) { if (s.tool === 'marker') marker(c, s); else for (let i = 0, n = s.pts.length / 3; i < n; i++) segment(c, s, i) }
+function wipe() { lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, live.width, live.height) }
+function redraw() {
+  bc.setTransform(1, 0, 0, 1, 0, 0); bc.fillStyle = '#fff'; bc.fillRect(0, 0, base.width, base.height);
+  const pic = page && page.bg && picture(page); if (pic) bc.drawImage(pic, 0, 0, base.width, base.height);
+  unit(bc);
+  wipe();
+  if (!page) return;
+  for (const s of page.strokes) if (!(cur && s.id === cur.id)) whole(bc, s);
+  if (cur) { drawn = 0; paint() }
+}
+const pics = new Map(), lastPic = {};    // slides as pictures; `lastPic` is shown until a newer one has loaded
+function picture(p) {
+  const url = `/bg?k=${encodeURIComponent(key)}&r=${doc.rev}&i=${p.bg}`;
+  let im = pics.get(url);
+  if (!im) {
+    im = new Image(); pics.set(url, im);
+    if (pics.size > 24) pics.delete(pics.keys().next().value);
+    im.onload = () => { lastPic[book + p.id] = im; if (page && page.id === p.id) { redraw(); near() } };
+    im.onerror = () => { pics.delete(url); if (im.tried !== 1) setTimeout(() => { if (page && page.id === p.id && page.bg) redraw() }, 1500) };
+    im.src = url;
+  }
+  return im.complete && im.naturalWidth ? im : lastPic[book + p.id];
+}
+function near() { const i = doc.pages.indexOf(page); for (const q of [doc.pages[i + 1], doc.pages[i - 1]]) if (q && q.bg) picture(q) }   // ready before they are needed
+function layout() {
+  const r = area.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = page ? page.w : 1000, h = page ? page.h : 1000 * r.height / r.width;
+  const k = Math.min(r.width / w, r.height / h), cw = w * k, ch = h * k;
+  for (const c of [base, live]) {
+    c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr);
+    c.style.width = cw + 'px'; c.style.height = ch + 'px';
+    c.style.left = (r.width - cw) / 2 + 'px'; c.style.top = (r.height - ch) / 2 + 'px';
+  }
+  K = base.width / w;
+  redraw();
+}
+
+// ---------- changes: made here first, then sent; kept until the Mac confirms them ----------
+let ws = null, ready = false, seq = 0, waiting = [], rtt = null;
+function apply(o) {
+  if (o.t === 'page') {
+    if (!byId(o.page)) { const at = doc.pages.findIndex(p => p.id === o.after); doc.pages.splice(at < 0 ? doc.pages.length : at + 1, 0, { id: o.page, w: o.w, h: o.h, strokes: [] }) }
+    return;
+  }
+  const p = byId(o.page); if (!p) return;
+  const find = id => { for (let i = p.strokes.length - 1; i >= 0; i--) if (p.strokes[i].id === id) return i; return -1 };
+  if (o.t === 'begin') {
+    const s = { id: o.id, tool: o.tool, color: o.color, pts: o.pts.slice() }, k = find(o.id);
+    if (k >= 0) p.strokes[k] = s; else p.strokes.push(s);
+  } else if (o.t === 'pts') {
+    const k = find(o.id); if (k < 0) return;
+    const pts = p.strokes[k].pts; if (o.i * 3 > pts.length) return;
+    pts.length = o.i * 3; for (const v of o.pts) pts.push(v);
+  } else if (o.t === 'del') { const ids = new Set(o.ids); p.strokes = p.strokes.filter(s => !ids.has(s.id)) }
+  else if (o.t === 'add') o.strokes.forEach((s, j) => { if (find(s.id) < 0) p.strokes.splice(Math.min(o.ats[j], p.strokes.length), 0, s) });
+}
+function send(o) {
+  o.n = ++seq; o.b ??= book;
+  const text = JSON.stringify(o);
+  waiting.push({ n: o.n, o, text, at: performance.now() });
+  if (ready) ws.send(text);
+}
+function change(o) { apply(o); send(o) }
+
+const key = location.hash.slice(1) || store.get('key', '');
+if (location.hash.length > 1) store.set('key', key);
+let retry = 0, alive = 0;
+function connect() {
+  clearTimeout(retry);
+  const s = ws = new WebSocket(`ws://${location.host}/ws`);
+  const giveUp = setTimeout(() => s.close(), 5000);
+  s.onopen = () => s.send(JSON.stringify({ t: 'hello', key, name: /MatePad/i.test(navigator.userAgent) || /HarmonyOS|Huawei/i.test(navigator.userAgent) ? 'MatePad' : 'Tablet' }));
+  s.onmessage = e => {
+    if (s !== ws) return;
+    alive = performance.now();
+    const m = JSON.parse(e.data);
+    if (m.t === 'ack') {
+      while (waiting.length && waiting[0].n <= m.n) { const w = waiting.shift(); if (w.n === m.n) rtt = rtt === null ? alive - w.at : rtt * .8 + (alive - w.at) * .2 }
+    } else if (m.t === 'state') { clearTimeout(giveUp); ready = true; state(m) }
+    else if (m.t === 'refused') { refused = true; message('This address is not valid any more.<br>Scan the code in Ink Mirror on the Mac again.') }
+    else { apply(m); if (m.t === 'show' && following) goTo(m.page); else if (m.t === 'page' || m.t === 'show') {} else if (page && m.page === page.id && m.t !== 'end') redraw(); buttons() }
+    status();
+  };
+  s.onclose = () => { clearTimeout(giveUp); if (s !== ws) return; ready = false; status(); if (!refused) retry = setTimeout(connect, 700) };
+}
+let refused = false, book = null, following = false, going = null;
+function goTo(id) {                     // PowerPoint turned the slide; not in the middle of a stroke
+  if (pointer !== null) { going = id; return }
+  going = null; const p = byId(id);
+  if (p && p !== page) { page = p; layout(); buttons() }
+}
+const esc = s => (s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+function state(m) {
+  const mine = page && page.id, old = doc;
+  const same = book === m.book;
+  doc = { pages: m.pages, rev: m.rev }; following = m.following;
+  if (!same) { undo = []; redo = []; book = m.book; if (cur || wiped) { cur = null; wiped = null; pointer = null } }
+  // What the Mac has not confirmed is made again here and sent again; repeating a change does no harm.
+  const again = waiting; waiting = [];
+  for (const { o } of again) {
+    if (o.b && o.b !== book || o.t === 'follow') { send(o); continue }       // for another notebook: the Mac files it there
+    if (o.t !== 'page' && !byId(o.page)) { const p = old.pages.find(p => p.id === o.page); if (p) change({ t: 'page', page: p.id, w: p.w, h: p.h }) }
+    change(o);
+  }
+  if (cur && page) { const p = byId(page.id), s = p && p.strokes.find(s => s.id === cur.id); if (s) cur = s; else cur = null }
+  page = !same && following && byId(m.cur) || byId(mine) || byId(m.cur) || doc.pages[doc.pages.length - 1] || null;
+  document.body.classList.toggle('slides', following || !!m.rev);
+  if (!page && !following && !m.rev) newPage(); else layout();
+  message(page ? '' : esc(m.hint)); buttons();
+}
+setInterval(() => {
+  if (!ready) return;
+  if (rtt !== null) ws.send(JSON.stringify({ t: 'rtt', i: Math.round(rtt) }));
+  if (waiting.length && performance.now() - waiting[0].at > 4000 && performance.now() - alive > 4000) ws.close();   // the Wi-Fi is gone
+}, 2000);
+addEventListener('online', () => { if (!ready && !refused) connect() });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !ready && !refused) connect() });
+
+// ---------- pages ----------
+function newPage() {
+  const r = area.getBoundingClientRect();
+  const o = { t: 'page', page: uid(), w: 1000, h: Math.round(1e5 * r.height / r.width) / 100 };
+  if (page) o.after = page.id;
+  finish(); change(o); page = byId(o.page); layout(); buttons();
+}
+function turn(d) {
+  const i = doc.pages.indexOf(page) + d; if (!doc.pages[i]) return;
+  finish(); page = doc.pages[i]; send({ t: 'show', page: page.id }); layout(); buttons();
+}
+
+// ---------- writing ----------
+let cur = null, pointer = null, kind = '', drawn = 0, wiped = null, press = .5;
+function paint() {                      // finished pieces go to the page, the moving end to the live layer
+  const n = cur.pts.length / 3;
+  wipe(); unit(lc);
+  if (cur.tool === 'marker') { marker(lc, cur); return }
+  for (; drawn < n - 1; drawn++) segment(bc, cur, drawn);
+  segment(lc, cur, n - 1);
+}
+function point(e) {
+  const r = base.getBoundingClientRect(), raw = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : .5;
+  press = press * .55 + raw * .45;
+  const size = SIZES[cur ? cur.tool : 'pen'][set.size[cur ? cur.tool : 'pen']];
+  const w = (cur ? cur.tool : set.tool) === 'marker' ? size : size * (.4 + 1.2 * press), f = v => Math.round(v * 100) / 100;
+  return [f((e.clientX - r.left) / r.width * page.w), f((e.clientY - r.top) / r.height * page.h), f(w)];
+}
+const fingerOK = () => set.finger ?? !penSeen;
+function down(e) {
+  e.preventDefault();
+  if (!page) return;
+  if (e.pointerType === 'pen' && !penSeen) { penSeen = true; store.set('pen', true); buttons() }
+  if (e.pointerType === 'touch' && (!fingerOK() || pointer !== null)) return;
+  if (pointer !== null) {
+    if (e.pointerType !== 'pen' || kind === 'pen') return;
+    if (cur) { const id = cur.id; cur = null; change({ t: 'del', page: page.id, ids: [id] }); redraw() }   // it was the palm
+    finish();
+  }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  pointer = e.pointerId; kind = e.pointerType;
+  try { live.setPointerCapture(pointer) } catch {}
+  const tool = e.buttons & 32 ? 'eraser' : set.tool;
+  if (tool === 'eraser') { wiped = { strokes: [], ats: [], last: null }; erase(e); return }
+  press = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : .5;
+  cur = { tool };                       // point() reads the tool
+  const o = { t: 'begin', page: page.id, id: uid(), tool, color: set.color[tool], pts: point(e) };
+  change(o);
+  cur = page.strokes[page.strokes.length - 1]; drawn = 0;
+  live.style.mixBlendMode = tool === 'marker' ? 'multiply' : '';
+  paint();
+}
+function move(e) {
+  if (e.pointerId !== pointer) return;
+  e.preventDefault();
+  const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  if (!all.length) all.push(e);
+  if (wiped) { all.forEach(erase); return }
+  if (!cur) return;
+  const pts = []; let n = cur.pts.length, x = cur.pts[n - 3], y = cur.pts[n - 2];
+  for (const q of all) {
+    const p = point(q);
+    if (Math.hypot(p[0] - x, p[1] - y) < .35) continue;
+    pts.push(...p); [x, y] = p;
+  }
+  if (!pts.length) return;
+  change({ t: 'pts', page: page.id, id: cur.id, i: n / 3, pts });
+  paint();
+}
+function finish() {
+  if (cur) {
+    const s = cur, n = s.pts.length / 3;
+    if (s.tool === 'marker') marker(bc, s); else for (; drawn < n; drawn++) segment(bc, s, drawn);
+    wipe(); cur = null;
+    send({ t: 'end', page: page.id, id: s.id });
+    undo.push({ did: 'add', page: page.id, strokes: [s], ats: [page.strokes.findIndex(q => q.id === s.id)] }); redo = [];
+  }
+  if (wiped && wiped.strokes.length) { undo.push({ did: 'del', page: page.id, strokes: wiped.strokes, ats: wiped.ats }); redo = [] }
+  wiped = null; pointer = null; buttons();
+  if (going) goTo(going);
+}
+function up(e) { if (e.pointerId === pointer) { e.preventDefault(); finish() } }
+function far(px, py, ax, ay, bx, by) {    // distance from a point to a segment
+  const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+function erase(e) {
+  const r = base.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * page.w, y = (e.clientY - r.top) / r.height * page.h, R = SIZES.eraser[set.size.eraser] / 2;
+  const from = wiped.last || [x, y], steps = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / Math.max(2, R))), ids = [];
+  for (let i = page.strokes.length - 1; i >= 0; i--) {
+    const s = page.strokes[i], n = s.pts.length / 3; let hit = false;
+    for (let q = 1; q <= steps && !hit; q++) {
+      const px = from[0] + (x - from[0]) * q / steps, py = from[1] + (y - from[1]) * q / steps;
+      for (let j = 0; j < n && !hit; j++) { const k = Math.min(j + 1, n - 1); hit = far(px, py, X(s, j), Y(s, j), X(s, k), Y(s, k)) < R + W(s, j) / 2 }
+    }
+    if (hit) { ids.push(s.id); wiped.strokes.unshift(s); wiped.ats.unshift(i) }
+  }
+  wiped.last = [x, y];
+  if (ids.length) { change({ t: 'del', page: page.id, ids }); redraw() }
+  wipe(); unit(lc); lc.beginPath(); lc.arc(x, y, R, 0, 7); lc.strokeStyle = '#888'; lc.lineWidth = 1; lc.stroke();
+}
+live.addEventListener('pointerdown', down);
+live.addEventListener('pointermove', move);
+for (const t of ['pointerup', 'pointercancel']) live.addEventListener(t, e => { const w = wiped && e.pointerId === pointer; up(e); if (w) wipe() });
+for (const t of ['touchstart', 'touchmove']) area.addEventListener(t, e => e.preventDefault(), { passive: false });   // no scrolling or zooming
+for (const t of ['contextmenu', 'selectstart', 'dragstart']) document.addEventListener(t, e => e.preventDefault());
+
+// ---------- undo ----------
+function history(from, to, flip) {
+  finish();
+  const a = from.pop(); if (!a) return;
+  if (!byId(a.page)) { buttons(); return }
+  if ((a.did === 'add') !== flip) change({ t: 'add', page: a.page, strokes: a.strokes, ats: a.ats });
+  else change({ t: 'del', page: a.page, ids: a.strokes.map(s => s.id) });
+  to.push(a);
+  if (page.id !== a.page) { page = byId(a.page); send({ t: 'show', page: page.id }); layout() } else redraw();
+  buttons();
+}
+
+// ---------- toolbar ----------
+function dots(where, n, make, pick) {
+  for (let i = 0; i < n; i++) { const b = document.createElement('button'); make(b, i); b.onclick = () => { pick(i); store.set('set', set); buttons() }; $(where).append(b) }
+}
+dots('colors', COLORS.length, (b, i) => { b.className = COLORS[i] === '#ffffff' ? 'color white' : 'color'; b.dataset.c = COLORS[i]; b.innerHTML = `<span class="dot ring" style="width:26px;height:26px;background:${COLORS[i]}"></span>` },
+  i => pickColor(COLORS[i]));
+dots('sizes', 3, (b, i) => { b.className = 'size'; b.title = ['Thin', 'Medium', 'Thick'][i]; b.innerHTML = `<span class="dot" style="width:${6 + i * 6}px;height:${6 + i * 6}px;background:#333"></span>` },
+  i => set.size[set.tool] = i);
+function pickColor(c) { if (set.tool === 'eraser') set.tool = 'pen'; set.color[set.tool] = c }
+$('custom').querySelector('input').oninput = e => { pickColor(e.target.value); store.set('set', set); buttons() };
+for (const t of ['pen', 'marker', 'eraser']) $(t).onclick = () => { set.tool = t; store.set('set', set); buttons() };
+$('undo').onclick = () => history(undo, redo, true);
+$('redo').onclick = () => history(redo, undo, false);
+$('clear').onclick = () => {
+  finish(); if (!page || !page.strokes.length) return;
+  const strokes = page.strokes.slice();
+  change({ t: 'del', page: page.id, ids: strokes.map(s => s.id) });
+  undo.push({ did: 'del', page: page.id, strokes, ats: strokes.map((_, i) => i) }); redo = []; redraw(); buttons();
+};
+$('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('add').onclick = newPage;
+$('slides').onclick = () => { finish(); if (ready) send({ t: 'follow', i: following ? 0 : 1 }) };
+$('finger').onclick = () => { set.finger = !fingerOK(); store.set('set', set); buttons() };
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+function buttons() {
+  for (const t of ['pen', 'marker', 'eraser']) $(t).classList.toggle('on', set.tool === t);
+  const c = set.color[set.tool]; let known = false;
+  document.querySelectorAll('#colors button').forEach(b => { const on = b.dataset.c === c; known = known || on; b.classList.toggle('on', on) });
+  $('custom').classList.toggle('on', !!c && !known);
+  document.querySelectorAll('.size').forEach((b, i) => b.classList.toggle('on', set.size[set.tool] === i));
+  $('slides').classList.toggle('on', following);
+  $('finger').classList.toggle('on', fingerOK());
+  const i = doc.pages.indexOf(page);
+  $('num').textContent = page ? `${i + 1} / ${doc.pages.length}` : '';
+  $('prev').disabled = i <= 0; $('next').disabled = i < 0 || i >= doc.pages.length - 1;
+  $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('clear').disabled = !page || !page.strokes.length;
+}
+function status() {
+  const s = $('status'); s.className = ready ? 'ok' : 'bad';
+  s.lastElementChild.textContent = ready ? (rtt === null ? 'Connected' : `${Math.round(rtt)} ms`) : waiting.length ? 'Offline, will send later' : 'Connecting…';
+}
+function message(html) { $('msg').innerHTML = html; $('msg').style.display = html ? 'grid' : 'none' }
+
+let sized = '';
+new ResizeObserver(() => { const r = area.getBoundingClientRect(), s = r.width + 'x' + r.height; if (s !== sized) { sized = s; layout() } }).observe(area);
+addEventListener('hashchange', () => location.reload());
+buttons(); status();
+if (key) { message('Connecting to the Mac…'); connect() } else message('Scan the code in Ink Mirror on the Mac.');
+</script>
+</body>
+</html>
