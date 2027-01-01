@@ -1,6 +1,10 @@
 # AI4game
 
-Game automation that works the way a person plays: it reads the screen and presses keys and clicks.
+Game automation for a Windows PC, and two small Mac apps.
+
+## Games
+
+The game automation works the way a person plays: it reads the screen and presses keys and clicks.
 Nothing reads game memory or modifies game files. Everything runs on a Windows PC and is driven from a Mac over SSH.
 
 | Folder | What it is |
@@ -10,6 +14,16 @@ Nothing reads game memory or modifies game files. Everything runs on a Windows P
 
 The two share one PC, one screen and one mouse, so they take turns: w3bot won't start while Genshin is
 running, and the BetterGI daily task waits while w3bot is in a game.
+
+## Mac apps
+
+| Folder | What it is |
+|---|---|
+| [`2-App/MacBook-Desktop-Widget/`](2-App/MacBook-Desktop-Widget/README.md) | Desktop cards for macOS: Claude and Codex quotas, recent files, a folder tree, simulation progress, stocks and more |
+| [`2-App/Ink-Mirror/`](2-App/Ink-Mirror/README.md) | Shows on the Mac what you write on a tablet, as you write it, also on top of PowerPoint slides |
+
+Each app builds with its own `build.sh` and needs only the Xcode Command Line Tools. Ready-made versions of the widget are in the
+[releases of its earlier repo](https://github.com/nbb2026/MacBook-Desktop-Widget/releases).
 
 ## Credits
 
@@ -27,5 +41,5 @@ included here; this repo is not affiliated with it. What comes from it:
 ## License
 
 Copyright (C) 2026 nbb2026. Licensed under the [GNU General Public License v3.0](LICENSE), the same license as
-BetterGI. `check_strategy.py` is adapted from BetterGI's code, whose copyright stays with its authors.
+BetterGI, except `2-App/MacBook-Desktop-Widget`, which keeps its [MIT license](2-App/MacBook-Desktop-Widget/LICENSE). `check_strategy.py` is adapted from BetterGI's code, whose copyright stays with its authors.
 There is no warranty.

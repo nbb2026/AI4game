@@ -14,9 +14,6 @@ shot.png
 # regenerate with: python tools/mpqread.py "D:\Program Files\War3\War3x.mpq" "Scripts\human.ai" human.ai
 **/tools/aiscripts/
 
-# separate public repo (nbb2026/MacBook-Desktop-Widget) kept here for convenience
-MacBook-Desktop-Widget/
-
 # private, never upload
 /0-Bills-sg/
 /0-Photos/

@@ -101,8 +101,8 @@ Details are written to `~/Library/Logs/MacBookDesktopWidget.log` (status codes a
 Only the Xcode Command Line Tools are needed (`xcode-select --install`):
 
 ```bash
-git clone https://github.com/nbb2026/MacBook-Desktop-Widget.git
-cd MacBook-Desktop-Widget
+git clone https://github.com/nbb2026/AI4game.git
+cd AI4game/2-App/MacBook-Desktop-Widget
 ./build.sh          # builds and installs to ~/Applications
 ./build.sh --zip    # builds build/MacBookDesktopWidget.zip for a release
 ```
