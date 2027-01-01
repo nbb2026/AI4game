@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "name": "Heart46",
+  "version": "1.2.0",
+  "description": "纯水精灵自动上岸、寻花和领奖，净水之心达46或仅余20至39点时刷荒废砌造坞，原粹树脂不足20后继续。",
+  "authors": [
+    {
+      "name": "Local"
+    }
+  ],
+  "main": "main.js",
+  "saved_files": [
+    "state.json",
+    "commission-day.txt",
+    "transient-day.txt"
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "info": {
+    "name": "纯水精灵桑多涅优先",
+    "author": "AI4game",
+    "preActions": []
+  },
+  "actions": [
+    {
+      "index": 1,
+      "name": "钟离护盾",
+      "character": "钟离",
+      "action": "e(hold),wait(0.2)",
+      "condition": {
+        "expression": "since(钟离护盾) > 17.5"
+      },
+      "ensureCast": true
+    },
+    {
+      "index": 2,
+      "name": "桑多涅刷新",
+      "character": "桑多涅",
+      "action": "e,wait(0.2)",
+      "condition": {
+        "expression": "since(桑多涅重击) < since(桑多涅刷新)"
+      }
+    },
+    {
+      "index": 3,
+      "name": "桑多涅重击",
+      "character": "桑多涅",
+      "action": "charge(8)",
+      "condition": {
+        "expression": "since(钟离护盾) < 8"
+      }
+    },
+    {
+      "index": 4,
+      "name": "雷电战技",
+      "character": "雷电将军",
+      "action": "e,wait(0.2)",
+      "condition": {
+        "expression": "since(雷电战技) > since(钟离护盾)"
+      }
+    },
+    {
+      "index": 5,
+      "name": "桑多涅续击",
+      "character": "桑多涅",
+      "action": "charge(1)",
+      "condition": {
+        "expression": "since(钟离护盾) < 16.5"
+      }
+    },
+    {
+      "index": 6,
+      "name": "等待护盾",
+      "character": "桑多涅",
+      "action": "wait(0.1)",
+      "condition": {
+        "expression": ""
+      }
+    }
+  ]
+}

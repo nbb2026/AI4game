@@ -1,8 +1,14 @@
 # How BetterGI works
 
 Notes from reading [babalae/better-genshin-impact](https://github.com/babalae/better-genshin-impact)
-at commit `f58a1c3` (2026-11-30, branch `refactor/20260930`). The PC runs release **0.67.0** at `E:\BetterGI`.
+at commit `f58a1c3` (2026-11-30, branch `refactor/20260930`), checked again on 2026-12-20 against tag `0.68.0`
+(`be5eb202`, 2026-12-08). The PC ran release **0.68.0** at `E:\BetterGI` from 2026-12-19 (0.67.0 before) and has
+**0.69.0** on 2027-01-01; the 0.68.0 remarks below were not checked again on 0.69.0.
 Paths are relative to `BetterGenshinImpact/` in the repo.
+
+The installed 0.68.0 is **not identical to the tagged source**: it still ships and uses PP-OCRv4 and has no
+`resinUsage` setting, while the tag has only PP-OCRv6 and does have it. Where they differ, trust the PC's log and
+`config.json`. See [What 0.68.0 changed](#what-0680-changed).
 
 BetterGI is a C#/WPF app (.NET 10) that plays Genshin **only from screenshots and simulated input**.
 It never reads game memory or touches game files. It needs admin rights because the game runs as admin.
@@ -75,15 +81,16 @@ While an independent task runs, the triggers are suspended. A task can take a **
 - Templates are 1080p PNGs under `GameTask/<Task>/Assets/1920x1080/`. ROIs live in
   `Assets/Recognition.json` as expressions over `cw`, `ch` and scale `s`.
 - **OCR**: PaddleOCR PP-OCRv6 through ONNX Runtime (CPU / DirectML / OpenVINO / CUDA), with ncnn as an
-  alternative backend.
+  alternative backend. The PC's 0.68.0 log shows PP-OCRv4 on the CPU instead.
 - **YOLO / classifiers** (`Core/Recognition/ONNX/BgiOnnxModel.cs`): world objects (pickup / enemies),
   fish, ore, domain tree, party portraits, skill-ready (E) and burst-ready (Q) classifiers, item icons.
 
 ## 6. Map localisation and routes
 
-- The position on the minimap comes from **SIFT feature matching** against precomputed Teyvat
-  keypoints. These are split into blocks, and only the blocks around the previous position are searched.
-  If the match fails or jumps more than 150 units, it falls back to a global search.
+- The position on the minimap comes from **template matching** by default
+  (`pathingConditionConfig.mapMatchingMethod` = `TemplateMatch`, also the PC's setting). The alternative is
+  **SIFT feature matching** against precomputed Teyvat keypoints, split into blocks so that only those around the
+  previous position are searched. If the match fails or jumps more than 150 units, it falls back to a global search.
 - The camera heading is estimated from the minimap view cone. The mouse turns the camera until it
   points at the next waypoint.
 - `GameTask/AutoPathing/PathExecutor.cs` follows JSON routes (waypoint `x, y, type, moveMode, action`).
@@ -118,6 +125,22 @@ While an independent task runs, the triggers are suspended. A task can take a **
 - An optional local HTTP/WebSocket/MCP service on `127.0.0.1:30648` (off by default) offers health,
   version and a live log stream.
 
+## What 0.68.0 changed
+
+From the [release notes](https://github.com/babalae/better-genshin-impact/releases/tag/0.68.0), only what matters here:
+
+- **Game start**: a new window sets the display mode, resolution and monitor, and puts the game's own display settings
+  back after launch. With the HDR option on, Windows Auto HDR is switched off while a game started by BetterGI runs.
+- **BitBlt** (the PC's capture mode): on Windows 11 the compatibility option now only turns off windowed
+  optimisation for Genshin. If the game was already running, BetterGI asks for a restart.
+- **Auto Domain**: with reward recognition on, notifications list the rewards. It is off on the PC.
+- **Teleport**: big-map dragging avoids the layer buttons, and there are new Snezhnaya waypoints.
+- **One-dragon**: clearing stuck keys at the start no longer opens the task list's right-click menu.
+
+In the source, the JSON strategy engine, Sandrone's handler, the one-dragon runner and the command line are the same
+as in 0.67.0, so the strategy and the scheduler needed no change. The first daily run on 0.68.0 (2026-12-20,
+06:22–06:31, game 7.3.0) finished all its tasks, including 4 Domain rounds, with no warnings or errors.
+
 ## What was borrowed for w3bot (`../1-War3`)
 
 | BetterGI idea | w3bot change (2026-11-30) |
@@ -138,7 +161,7 @@ and an on-screen overlay that shows what the bot sees.
 `strategies/钟离八重雷神桑多涅.json` is a **JSON** strategy, installed as `E:\BetterGI\User\AutoFight\钟离八重雷神桑多涅.json`
 and selected in `config.json` → `autoFightConfig.strategyName` (backup: `config.json.bak-20261130-strategy`).
 It uses JSON rather than txt because only JSON strategies have conditions. A txt script just replays its lines
-in order, so it can't say "until the shield runs out". In 0.67.0 Domain runs accept JSON strategies by name,
+in order, so it can't say "until the shield runs out". In 0.68.0, as in 0.67.0, Domain runs accept JSON strategies by name,
 but "根据队伍自动选择" (auto-select by team) only searches txt files, so the strategy has to be named explicitly.
 
 How BetterGI runs it (`AutoFightJsonTask`): on every pass it tries the rules in `index` order. It switches to
@@ -156,7 +179,7 @@ the rule's character and runs the **first** rule whose condition holds, then sta
 | 7 | 等待护盾 wait | 桑多涅 | `wait(0.1)` | always: the last second before the refresh |
 
 When the mechanic triggers is not guessed. BetterGI's own Sandrone handler (`AvatarSpecialActions.cs`,
-same in 0.67.0) holds attack, aims at the nearest health bar, and ends the charge early when Fagio goes into
+same in 0.67.0 and 0.68.0) holds attack, aims at the nearest health bar, and ends the charge early when Fagio goes into
 Power Overdrive (红温, "red-hot": 3 detections in a row, checked from 3 s on). Rule 4 then fires E, which
 repairs Fagio and drains Decoding Power, and the next charge starts. This is the guides' `C E` loop.
 
@@ -187,8 +210,11 @@ runs that config. Limit test runs in BetterGI's own Domain resin settings, and c
 
 Caveats: the strategy is selected globally, so every BetterGI fight uses it. A team without these characters
 has no usable rules and its fights are skipped. To go back, set the strategy to "根据队伍自动选择" in BetterGI.
-The daily one-dragon config has no Domain step, so this runs when you start Auto Domain yourself or add a
-Domain to one-dragon.
+Since late December 2026 the daily one-dragon config spends the resin through the script `Heart46`
+(see [Own scripts](#own-scripts-2026-12-24-to-2027-01-01)), which uses this strategy in the domain 荒废砌造坞.
+
+Two more JSON strategies for the same team are in `strategies/`: `纯水精灵桑多涅优先` (Oceanid: shield every
+17.5 s, Sandrone's charge first) and `培养首领护盾` (the bosses that `Level90` farms: shield every 12.3 s).
 
 ## Daily scheduler on the PC
 
@@ -202,6 +228,7 @@ Set-ScheduledTask -TaskName 'BetterGI Daily OneDragon' -Trigger (New-ScheduledTa
 
 It:
 
+0. waits until the desktop is unlocked (see [Locked screen](#locked-screen-and-checking-the-run-2026-12-24));
 1. skips if Genshin is already open;
 2. waits up to 90 min while w3bot is in a game;
 3. sets the Windows system volume to 0% (`scheduler/system-volume.ps1`, Core Audio API; the old level is logged).
@@ -220,6 +247,22 @@ it as GBK and the log match never succeeds.
 
 It logs to `%USERPROFILE%\BetterGI-Schedule\schedule.log`. A test on 2026-11-30 ran 19:11:54 → 19:15:30:
 4/4 tasks, no errors, game closed afterwards.
+
+### Locked screen and checking the run (2026-12-24)
+
+BetterGI needs the real desktop: with the session locked or disconnected, capture and input fail. The script asks
+Windows for the session state (`WTSQuerySessionInformation`, `WTSSessionInfoEx`) and:
+
+- before starting, waits until the session is active and unlocked, checking every 10 s. A run that is still
+  waiting at 04:00 the next morning is dropped (exit code 2), so it never overlaps the next day's run;
+- after the wait, checks again that Genshin is not open, and never closes a game that may be in use;
+- during the run, notes when the screen gets locked. A run that a lock interrupted is started once more after the
+  unlock.
+
+A run now counts as done only if the new part of BetterGI's log has "一条龙和配置组任务结束" **and**
+"今日奖励已领取" (daily reward claimed) and no error lines. Then `schedule.log` gets `Run over: one-dragon finished.`
+Otherwise it gets `Run over: unconfirmed or failed (<how it ended>); reward=<bool>; locked=<bool>.` and the task
+exits with code 1. One error is ignored: the fight that is cancelled when a domain challenge is won.
 
 ### Game updates (2026-12-16)
 
@@ -255,6 +298,12 @@ Chinese text, so it is saved as UTF-8 with BOM.
 (`[primogem] 7768 [+]  [fate] 17`), logs `PRIMOGEMS=<n>` and
 `INTERTWINED_FATE=<n>`, and presses Esc. Read-only, about 6 s.
 
+Version 1.1.0 (2026-12-25) no longer takes "the first number" and "the second number" from the strip. Each
+count is read from its own slot, by x position. The Fate count is accepted only if the Intertwined Fate icon is
+found next to it (template match at nine sizes), so another banner's currency is not logged as Intertwined Fate.
+A single digit, which OCR often misses, is matched against built-in 10×10 digit patterns. A value is logged once
+more than half of up to five frames agree on it.
+
 - Installed as `E:\BetterGI\User\JsScript\Primogems\` plus the script group `User\ScriptGroup\Primogems.json`
   (source: `scripts/Primogems.group.json`).
 - Appended as the last task of the one-dragon config 默认配置 (any task name that is not built in is run as
@@ -264,3 +313,29 @@ Chinese text, so it is saved as UTF-8 with BOM.
   scheduled task). The game stays open afterwards.
 - The Genshin card of [MacBook Desktop Widget](https://github.com/nbb2026/MacBook-Desktop-Widget) reads the newest
   counts from the last 10 daily logs.
+
+## Own scripts (2026-12-24 to 2027-01-01)
+
+Seven more JS scripts are in `scripts/`, described in [`scripts/README.md`](scripts/README.md):
+
+- **Heart46** spends the daily resin: the Oceanid until the bag holds 46 Cleansing Hearts, then the domain.
+- **Level90** raises the characters below level 90, and gathers specialities and farms bosses for what is missing.
+- **OceanidOnce**, **RecoverParty**, **RosterCheck**, **Starconch168** and **TartagliaBag** are the smaller
+  helpers and read-only checks around them.
+
+The one-dragon config 默认配置 now runs: 领取尘歌壶奖励, 领取邮件, Heart46, 合成树脂, 领取每日奖励, Level90, Primogems.
+
+What they have in common:
+
+- **Counts are confirmed before they are used.** A stock, a resin value or a level is read several times and
+  checked against the last known value. If it cannot be confirmed, the script does not act on it.
+- **Nothing is refilled.** Boss runs are started one at a time with both refill switches off, and the script
+  checks the parameters before starting. The resin is read from the map before and after.
+- **The script watches the fight itself.** BetterGI's boss task runs with a cancellation token; the script
+  cancels it when the character falls into water, leaves the arena or the boss bar disappears, and then does the
+  swimming, the walk back or the reward pickup itself.
+- **A failure stops input.** `Heart46` logs `HEART46_BLOCKED` and waits without pressing anything, because a
+  thrown JS error would only make one-dragon go on to the next task.
+
+The pathing routes and image templates the scripts load are other people's work and are not in this repo;
+the README lists them.

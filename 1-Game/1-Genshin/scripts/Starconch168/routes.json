@@ -1,0 +1,22 @@
+[
+  {
+    "path": "01-星螺-瑶光滩-17个.json",
+    "expected": 17
+  },
+  {
+    "path": "02-星螺-瑶光滩-12个.json",
+    "expected": 12
+  },
+  {
+    "path": "03-星螺-归离原-14个.json",
+    "expected": 14
+  },
+  {
+    "path": "04-星螺-归离原-4个.json",
+    "expected": 4
+  },
+  {
+    "path": "05-星螺-孤云阁-9个.json",
+    "expected": 9
+  }
+]

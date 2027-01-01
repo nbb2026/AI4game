@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "name": "RosterCheck",
+  "version": "1.2.0",
+  "description": "仅读取当前队伍属性",
+  "authors": [
+    {
+      "name": "Local"
+    }
+  ],
+  "main": "main.js",
+  "saved_files": []
+}

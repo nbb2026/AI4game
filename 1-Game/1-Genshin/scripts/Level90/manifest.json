@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "name": "Level90",
+  "version": "1.2.0",
+  "description": "检查不足90级的角色，按当前上限升级或普通突破，记录缺料页面",
+  "authors": [
+    {
+      "name": "Local"
+    }
+  ],
+  "main": "main.js",
+  "saved_files": [
+    "progress.json",
+    "beetles.json",
+    "jade.json",
+    "scale.json",
+    "focus.txt",
+    "gem-stock.json"
+  ]
+}

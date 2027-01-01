@@ -4,6 +4,44 @@ $ErrorActionPreference = 'Continue'
 $log = Join-Path $PSScriptRoot 'schedule.log'
 function Log($m) { Add-Content -Path $log -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $m) }
 
+if (-not ('BgiDesktop' -as [type])) {
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class BgiDesktop {
+ [DllImport("wtsapi32.dll",EntryPoint="WTSQuerySessionInformationW")]
+ static extern bool Query(IntPtr server,int session,int info,out IntPtr p,out int bytes);
+ [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr p);
+ public static bool Ready() {
+  IntPtr p; int n;
+  if(!Query(IntPtr.Zero,System.Diagnostics.Process.GetCurrentProcess().SessionId,25,out p,out n)) return false;
+  try {
+   int start=IntPtr.Size;
+   return n>=start+12 && Marshal.ReadInt32(p)==1 && Marshal.ReadInt32(p,start+4)==0 && Marshal.ReadInt32(p,start+8)==1;
+  } finally {WTSFreeMemory(p);}
+ }
+}
+"@ -ErrorAction Stop
+}
+# Keep the task pending in this user's session, without changing screen lock settings.
+function Wait-BgiDesktop {
+    if ([BgiDesktop]::Ready()) { return }
+    Log 'Waiting for unlock (session locked or disconnected).'
+    while ((Get-Date) -lt $pendingLimit) {
+        Start-Sleep -Seconds 10
+        if ([BgiDesktop]::Ready()) {
+            Start-Sleep -Seconds 5
+            if ([BgiDesktop]::Ready()) { Log 'Desktop ready after unlock.'; return }
+        }
+    }
+    Log 'Expired pending run before the next daily cycle.'
+    exit 2
+}
+$pendingLimit = (Get-Date).Date.AddDays(1).AddHours(4)
+if ((Get-Date).Hour -lt 4) { $pendingLimit = $pendingLimit.AddDays(-1) }
+for ($bgiAttempt=0; $bgiAttempt -lt 2; $bgiAttempt++) {
+Wait-BgiDesktop
+
 # Genshin already open -> someone is playing; don't interrupt.
 if (Get-Process -Name YuanShen, GenshinImpact -ErrorAction SilentlyContinue) {
     Log 'Genshin is already running; skipped.'
@@ -30,6 +68,12 @@ if ($state -match '^(setup|playing|paused)') {
     }
     if ($state -match '^(setup|playing|paused)') { Log "w3bot still busy after 90 min ($state); skipped."; exit 0 }
     Log "w3bot finished ($state)."
+}
+
+Wait-BgiDesktop
+if (Get-Process -Name YuanShen,GenshinImpact -ErrorAction SilentlyContinue) {
+    Log 'Genshin is already running; skipped.'
+    exit 0
 }
 
 # A running BetterGI ignores a forwarded startOneDragon (it only shows its window),
@@ -62,6 +106,12 @@ try {
 } catch { Log "Game update check failed: $($_.Exception.Message)" }
 Close-PopupApps
 
+Wait-BgiDesktop
+if (Get-Process -Name YuanShen,GenshinImpact -ErrorAction SilentlyContinue) {
+    Log 'Genshin is already running; skipped.'
+    exit 0
+}
+
 # Run silently: system volume to the minimum (0%); the old level comes back when the run is over.
 # A failure here must not stop the run.
 $before = $null
@@ -78,7 +128,7 @@ function Wait-OneDragonDone([string]$LogFile, [int]$FromLine, [int]$TimeoutMin =
     $deadline = (Get-Date).AddMinutes($TimeoutMin)
     $sawGame = $false
     while ((Get-Date) -lt $deadline) {
-        Close-PopupApps
+        if (-not [BgiDesktop]::Ready()) { $script:lockedDuringRun = $true } else { Close-PopupApps }
         if (Test-Path $LogFile) {
             $new = @(Get-Content $LogFile -Encoding UTF8) | Select-Object -Skip $FromLine
             if ($new | Select-String -SimpleMatch '一条龙和配置组任务结束') { return 'one-dragon finished' }
@@ -104,11 +154,36 @@ function Restore-Volume {
 $bgiLog = 'E:\BetterGI\log\better-genshin-impact{0:yyyyMMdd}.log' -f (Get-Date)
 $fromLine = if (Test-Path $bgiLog) { @(Get-Content $bgiLog -Encoding UTF8).Count } else { 0 }
 
+$script:lockedDuringRun = $false
 try {
-    Start-Process -FilePath 'E:\BetterGI\BetterGI.exe' -ArgumentList 'startOneDragon' -WorkingDirectory 'E:\BetterGI'
+    Start-Process -FilePath 'E:\BetterGI\BetterGI.exe' -ArgumentList 'startOneDragon' -WorkingDirectory 'E:\BetterGI' -ErrorAction Stop
     Log 'Started BetterGI startOneDragon.'
-    Start-Sleep -Seconds 20                      # let BetterGI start before checking on it
-    Log ("Run over: {0}." -f (Wait-OneDragonDone $bgiLog $fromLine))
+    Start-Sleep -Seconds 20
+    $result = Wait-OneDragonDone $bgiLog $fromLine
+    $chunk = @(Get-Content $bgiLog -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Skip $fromLine) -join "`n"
+    $locked = $script:lockedDuringRun -or ($chunk -match 'LockApp')
+    # A pending attack can be cancelled normally when the challenge is won.
+    $checkChunk = $chunk -replace '检测到秘境结束提示\(挑战达成\)，结束秘境\s*\[[^\r\n]*\[ERR\][^\r\n]*\r?\n自动战斗："[^"\r\n]+" 执行失败："取消自动任务"',''
+    $failed = ($checkChunk -match '\[ERR\]|执行异常|奖励异常|模拟键鼠消息发送失败|当前获取焦点的窗口不是原神')
+    $reward = $chunk -match '今日奖励已领取'
+    $complete = $chunk -match '一条龙和配置组任务结束'
+    if ($complete -and !$failed -and $reward) {
+        Log 'Run over: one-dragon finished.'
+        exit 0
+    }
+    Log ("Run over: unconfirmed or failed ({0}); reward={1}; locked={2}." -f $result,$reward,$locked)
 } finally {
     Restore-Volume
+}
+if (!$locked) { exit 1 }
+Log 'Lock interrupted the run.'
+if ($bgiAttempt -ge 1 -or $result -like 'timeout*' -or (Get-Date) -ge $pendingLimit) { exit 1 }
+# Never close a game that may be in use. Let BetterGI finish its own close-game action.
+Wait-BgiDesktop
+for ($closing=0; $closing -lt 30; $closing++) {
+    if (!(Get-Process YuanShen,GenshinImpact -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Seconds 2
+}
+if ((Get-Date) -ge $pendingLimit) { Log 'Expired pending run.'; exit 2 }
+Log 'Desktop ready for one retry after lock interruption.'
 }

@@ -1,0 +1,1 @@
+{"manifest_version":1,"name":"Starconch168","version":"1.0.0","description":"每两天核对星螺库存并采集，达到168后停止","authors":[{"name":"Local"}],"main":"main.js","saved_files":["state.json"]}
