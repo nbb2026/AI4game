@@ -1,0 +1,43 @@
+// MacBook Desktop Widget — desktop widgets for macOS that sit alongside the system widgets:
+//   • Claude & Codex: plan quota left (5-hour, weekly) of both, and Claude Code session status  (Claude.swift, Codex.swift)
+//   • Recent Files: recently opened PowerPoint files, Word files and PDFs, double-click to open  (RecentFiles.swift)
+//   • Genshin: status of the daily BetterGI run on a Windows PC (over ssh) and the Primogem count  (Genshin.swift)
+//   • Folder Tree: a folder drawn as a left-to-right tree you can expand by clicking  (FolderTree.swift)
+//   • Simulation: load, simulation progress and speed of two Windows PCs (over ssh), and the Mac's load  (Simulation.swift)
+//   • Stocks: price lines (1 week to 5 years) of a few U.S. stocks, from Yahoo Finance  (Stocks.swift)
+//   • Footprints: the places you have been on a world map; click to open the full map  (Footprints.swift)
+// Shared window / placement / snapping code is in Widgets.swift.
+
+import SwiftUI
+import AppKit
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ note: Notification) {
+        WidgetManager.shared.start()
+        // `open "MacBook Desktop Widget.app" --args --footprints` opens the Footprints map at launch.
+        if CommandLine.arguments.contains("--footprints") { FootStore.shared.openWindow() }
+    }
+
+    // Re-opening the app (Finder, Spotlight, `open`) shows the widgets again, including hidden ones.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        let m = WidgetManager.shared
+        if WidgetKind.allCases.allSatisfy({ !m.isVisible($0) }) { m.showAll() }
+        else { for kind in WidgetKind.allCases where m.isVisible(kind) { m.show(kind) } }
+        return true
+    }
+}
+
+@main
+struct MacBookDesktopWidgetApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+
+    var body: some Scene {
+        MenuBarExtra {
+            Panel(store: Store.shared)
+        } label: {
+            MenuLabel(store: Store.shared)
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
