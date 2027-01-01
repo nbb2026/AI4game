@@ -13,6 +13,9 @@
 //   name  = shown on the card (optional; default: its GPU)
 //   mc, mumax = measured minutes per standard run (optional): one Monte-Carlo map of 300 x 300 sites and 10 000 steps
 //           (with several workers: elapsed time / runs), and one mumax relax() of 1024 x 1024 cells
+//   render = a folder with a Blender animation render (optional), shown as a second progress line under the folder's name
+//           while it renders and for a day after: frames `renders\frames\f_0000.png`..., made by `build_scene.py` with
+//           --start (first frame), --seconds and --resume, which are read from the running program, else from `render.cmd`
 // and `sim.mac`, a dictionary with the same `mc` and `mumax` for this Mac (mumax3 itself needs an NVIDIA GPU).
 // Without `sim.machines`, one PC from the older settings: `sim.root`, and `sim.host` (default: the Genshin card's host, else "winpc").
 
@@ -32,6 +35,15 @@ struct SimEngine {
     var stepTime: Double?       // seconds the run needed to reach `step`
 }
 
+/// A Blender animation render on a PC.
+struct SimRender {
+    var done = 0
+    var total = 0
+    var running = false
+    var newest: Date?           // PC clock: when the last frame was written
+    var perFrame: Double?       // seconds, from the frames written since this start; nil while it still prepares
+}
+
 struct SimStatus {
     enum State { case unknown, running, paused, done, stopped }
     var state = State.unknown
@@ -41,6 +53,7 @@ struct SimStatus {
     var total = 0
     var mumax = SimEngine()
     var python = SimEngine()
+    var render: SimRender?
     var pausedUntil: Date?
     var dailyPause = false             // the launcher's log shows it pausing
     var gpuName: String?
@@ -110,6 +123,7 @@ struct SimMachine: Identifiable {
     var name: String?
     let ssh: [String]
     let root: String
+    var render: String?         // folder of a Blender render
     var mcMinutes: Double?      // measured minutes per standard run
     var mumaxMinutes: Double?
     var status = SimStatus()
@@ -129,7 +143,7 @@ final class SimStore: ObservableObject {
     private var lastTry = Date.distantPast
     private let d = UserDefaults.standard
 
-    // ASCII only (it travels over ssh stdin). __ROOT__ is replaced by the project folder.
+    // ASCII only (it travels over ssh stdin). __ROOT__ is replaced by the project folder, __RENDER__ by the render folder or nothing.
     nonisolated static let script = #"""
     $ErrorActionPreference='SilentlyContinue'
     $r='__ROOT__'
@@ -164,6 +178,22 @@ final class SimStore: ObservableObject {
     if($o.cput -eq $null){$z=(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Measure-Object HighPrecisionTemperature -Maximum).Maximum; if($z -gt 2732){$o.cput=[int]($z/10-273.15)}}
     $c=(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
     if($c -ne $null){$o.cpu=[int]$c}
+    $v='__RENDER__'
+    if($v -and (Test-Path "$v\renders\frames")){
+      $bp=Get-CimInstance Win32_Process -Filter "Name='blender.exe'" | Where-Object {$_.CommandLine -match 'build_scene\.py' -and $_.CommandLine -notmatch '--stills'} | Select-Object -First 1
+      $a=if($bp){$bp.CommandLine}else{(Get-Content "$v\render.cmd") -match 'build_scene\.py' -join ' '}
+      $f0=if($a -match '--start[ =](\d+)'){[int]$matches[1]}else{900}
+      $sec=if($a -match '--seconds[ =]([\d.]+)'){[double]$matches[1]}else{10}
+      $fps=if((Get-Content "$v\build_scene.py" -TotalCount 40 | Out-String) -cmatch 'FPS[^=\r\n]*=\s*(\d+)'){[int]$matches[1]}else{30}
+      $w=[ordered]@{total=[int][math]::Floor($sec*$fps+1e-6); done=0; on=[bool]$bp; new=0}
+      $fr=@(Get-ChildItem "$v\renders\frames" -Filter 'f_*.png' | Sort-Object LastWriteTime,Name)
+      if($fr.Count){
+        $l=$fr[-1]; $w.at=$l.LastWriteTime.ToString('s')
+        if($bp){$nf=@($fr | Where-Object {$_.LastWriteTime -gt $bp.CreationDate}); $w.new=$nf.Count; if($nf.Count -gt 1){$w.per=($l.LastWriteTime-$nf[0].LastWriteTime).TotalSeconds/($nf.Count-1)}}
+        if(-not $bp -or $w.new -or $a -match '--resume'){$w.done=[int]($l.BaseName -replace '\D','')-$f0+1}
+      }
+      $o.render=$w
+    }
     'SIM-JSON:'+($o | ConvertTo-Json -Compress)
     """#
 
@@ -194,6 +224,7 @@ final class SimStore: ObservableObject {
             return list.prefix(2).enumerated().compactMap { i, m in
                 guard let ssh = m["ssh"] as? String, let root = m["root"] as? String, !ssh.isEmpty, !root.isEmpty else { return nil }
                 return SimMachine(id: i, name: m["name"] as? String, ssh: ssh.split(separator: " ").map(String.init), root: root,
+                                  render: (m["render"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                                   mcMinutes: number(m["mc"]), mumaxMinutes: number(m["mumax"]))
             }
         }
@@ -214,6 +245,7 @@ final class SimStore: ObservableObject {
             pending.insert(i)
             let ssh = machines[i].ssh
             let script = Self.script.replacingOccurrences(of: "__ROOT__", with: machines[i].root.replacingOccurrences(of: "'", with: "''"))
+                .replacingOccurrences(of: "__RENDER__", with: (machines[i].render ?? "").replacingOccurrences(of: "'", with: "''"))
             Task.detached {
                 let result = Self.query(ssh: ssh, script: script)
                 await MainActor.run {
@@ -276,6 +308,11 @@ final class SimStore: ObservableObject {
         s.gpuName = o["gpun"] as? String
         s.ramUsed = (o["ramu"] as? NSNumber)?.doubleValue
         s.ramTotal = (o["ramt"] as? NSNumber)?.doubleValue
+
+        if let r = o["render"] as? [String: Any], let total = r["total"] as? Int, total > 0 {
+            s.render = SimRender(done: min(total, max(0, r["done"] as? Int ?? 0)), total: total, running: r["on"] as? Bool ?? false,
+                                 newest: (r["at"] as? String).flatMap(f.date(from:)), perFrame: (r["per"] as? NSNumber)?.doubleValue)
+        }
 
         // The launchers' logs: what is running, how long runs took, pauses, the end.
         var finished = false
@@ -492,9 +529,20 @@ struct SimulationWidgetView: View {
         // Old numbers are dimmed: the PC did not answer, or has not for a while.
         let stale = m.error != nil || now.timeIntervalSince(s.fetched) > 600
         let e = engine(s)
+        // The render: while it runs, and for a day after its last frame.
+        let render = m.render == nil ? nil : s.render.flatMap { r in
+            r.running || r.newest.map { s.pcTime(now).timeIntervalSince($0) < 86400 } == true ? r : nil
+        }
         return HStack(spacing: 0) {
-            name(m.name ?? shortGPU(s.gpuName) ?? "PC \(m.id + 1)", dot: m.error != nil ? .orange : color(s.state),
-                 job: m.error ?? job(s, now), fraction: e.map { s.fraction($0, now) }, color: e?.running == true ? .green : .gray)
+            VStack(alignment: .leading, spacing: 2) {
+                name(m.name ?? shortGPU(s.gpuName) ?? "PC \(m.id + 1)",
+                     dot: m.error != nil ? .orange : render?.running == true ? .green : color(s.state),
+                     job: m.error ?? job(s, now), fraction: e.map { s.fraction($0, now) }, color: e?.running == true ? .green : .gray)
+                if let r = render {
+                    progress(Double(r.done) / Double(r.total), r.running ? .green : .gray,
+                             renderJob(r, folder: m.render ?? "", s, now)).padding(.trailing, 6)
+                }
+            }
             Group {
                 percent(s.cpu, s.cpuTemp.map { "\($0) °C" } ?? " ")
                 percent(s.gpu, s.gpuTemp.map { "\($0) °C" } ?? " ")
@@ -511,12 +559,30 @@ struct SimulationWidgetView: View {
                 Circle().fill(dot).frame(width: 6, height: 6)
                 Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
             }.frame(height: 13)
-            if let f = fraction { SimBar(fraction: f, color: color) } else { Color.clear.frame(height: 3) }
-            Text(job).font(.system(size: 8.5).monospacedDigit()).foregroundStyle(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.8).frame(height: 10)
+            progress(fraction, color, job)
         }
         .padding(.trailing, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A progress bar (or its empty place) with a line of text under it.
+    private func progress(_ fraction: Double?, _ color: Color, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let f = fraction { SimBar(fraction: f, color: color) } else { Color.clear.frame(height: 3) }
+            Text(text).font(.system(size: 8.5).monospacedDigit()).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.8).frame(height: 10)
+        }
+    }
+
+    /// "MMD 1830/4095 · 20:10": the folder's name, the frames and when it ends.
+    private func renderJob(_ r: SimRender, folder: String, _ s: SimStatus, _ now: Date) -> String {
+        let label = folder.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "Render"
+        let count = "\(label) \(r.done)/\(r.total)"
+        if r.done >= r.total { return count + " · done" }
+        guard r.running else { return count + " · stopped" }
+        guard let per = r.perFrame, let at = r.newest else { return count + " · preparing" }   // physics is baked before the first frame
+        if s.pcNow.timeIntervalSince(at) > max(600, per * 20) { return count + " · no new frames" }
+        return count + " · " + dayTime(s.fetched.addingTimeInterval(Double(r.total - r.done) * per - s.pcNow.timeIntervalSince(at)), now)
     }
 
     private func percent(_ v: Int?, _ sub: String) -> some View {
